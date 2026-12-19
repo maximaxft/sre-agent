@@ -1,0 +1,59 @@
+"""Receives Alertmanager webhooks and stores each one as a JSON file."""
+
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+
+MAX_BODY_BYTES = 1_048_576
+
+
+async def _read_body(request: Request) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            raise HTTPException(413, "payload too large")
+    return bytes(body)
+
+
+def _parse(body: bytes) -> tuple[dict, str]:
+    """Return the payload and its first alert name, or raise a 400."""
+    try:
+        payload = json.loads(body)
+        labels = payload["alerts"][0]["labels"]
+        name = str(labels.get("alertname", ""))
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise HTTPException(400, "not an Alertmanager webhook payload") from None
+    return payload, re.sub(r"[^A-Za-z0-9_-]", "", name)[:64] or "unknown"
+
+
+def create_app(alerts_dir: Path) -> FastAPI:
+    app = FastAPI(title="sre-agent alert receiver")
+
+    @app.get("/healthz")
+    async def healthz() -> dict:
+        return {"status": "ok"}
+
+    @app.post("/alerts")
+    async def receive(request: Request) -> dict:
+        payload, name = _parse(await _read_body(request))
+        now = datetime.now(timezone.utc)
+        alerts_dir.mkdir(parents=True, exist_ok=True)
+        target = alerts_dir / f"{now:%Y%m%dT%H%M%S.%fZ}-{name}.json"
+        # Write then rename, so that readers never see a half-written file.
+        partial = target.with_suffix(".tmp")
+        partial.write_text(
+            json.dumps({"received_at": now.isoformat(), "payload": payload}, indent=2),
+            encoding="utf-8",
+        )
+        partial.replace(target)
+        return {"saved": target.name}
+
+    return app
+
+
+app = create_app(Path(os.environ.get("SRE_ALERTS_DIR", "data/alerts")))
