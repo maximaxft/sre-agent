@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fonctionnalités de l'agent SRE</title>
+<meta name="claude:search" content="Fiche visuelle des fonctionnalités d'un agent SRE pour Kubernetes qui enquête sur les incidents et propose des correctifs par pull request. Un schéma cliquable montre le parcours d'une alerte, de la détection à la validation humaine, suivi des outils en lecture seule, des barrières de sécurité, des pannes testées et des objectifs mesurés. Fond bleu nuit, style carte météo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono:wght@400&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--s1:#121d48;--s2:#1a275c;--ink:#eef1ff;--mute:#aab3d8;--blue:#3b4fd8;--teal:#4fc1c6;--sun:#f7e463;--red:#e8452c;--line:#2a3870}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.4vw,38px);margin-bottom:14px}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+code,pre{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:14px}
+code{overflow-wrap:anywhere;background:var(--s2);padding:1px 6px;border-radius:4px}
+pre{overflow-x:auto;background:#070d24;padding:16px;border-radius:10px;margin:0;line-height:1.5}
+.band{padding-block:clamp(28px,4vw,64px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin-inline:auto}
+.alt{background:var(--s1)}
+.lead{font-size:18px;color:var(--mute);max-width:62ch;margin-top:14px}
+.small{font-size:13px;color:var(--mute)}
+nav{position:sticky;top:0;z-index:5;background:rgba(11,20,51,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:6px;overflow-x:auto;padding:8px max(5vw,16px);max-width:1240px;margin:auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--s2)}
+@media(max-width:900px){nav{position:static}}
+.scale{height:8px;background:linear-gradient(90deg,var(--blue),var(--teal),var(--sun),var(--red))}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;margin-top:28px;align-items:stretch}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.map{background:#0e1940;border-radius:14px;padding:10px;overflow-x:auto}
+.map svg{display:block;width:100%;min-width:600px;height:auto}
+.node{cursor:pointer;outline:none}
+.node rect{fill:var(--s2);stroke:var(--line);stroke-width:2;transition:fill .2s,stroke .2s}
+.node:hover rect,.node:focus-visible rect{stroke:var(--teal)}
+.node.on rect{fill:#24357a;stroke:var(--teal);stroke-width:3}
+.node.human rect{stroke:var(--sun)}
+.node.human.on rect{fill:#4a4519;stroke:var(--sun)}
+.node .t{fill:var(--ink);font:800 19px "Red Hat Display",sans-serif}
+.node .u{fill:var(--mute);font:400 15px "Red Hat Text",sans-serif}
+.node .dot{transition:r .2s}
+.ar{stroke:#5b6aa8;stroke-width:2.5;fill:none}
+.ar.hot{stroke:var(--teal)}
+.lbl{fill:var(--mute);font:500 14px "Red Hat Text",sans-serif}
+.zone{fill:none;stroke:var(--teal);stroke-width:1.5;stroke-dasharray:6 6;opacity:.7}
+.zl{fill:var(--teal);font:700 13px "Red Hat Text",sans-serif}
+.panel{background:var(--s1);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.panel .k{font-size:14px;color:var(--teal);font-weight:700}
+.panel ul{margin:0;padding-left:20px}
+.panel li{margin-bottom:6px}
+.wk{display:inline-block;font-size:13px;background:var(--s2);padding:3px 10px;border-radius:99px;color:var(--mute)}
+.ctl{display:flex;gap:8px;margin-top:auto;padding-top:8px;flex-wrap:wrap}
+button{font:500 16px "Red Hat Text",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--s2);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--teal)}
+button:focus-visible,.node:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+button.pri{background:var(--teal);color:#08122e;border-color:var(--teal);font-weight:700}
+
+/* capabilities */
+.caps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:22px;border-radius:14px;overflow:hidden}
+@media(max-width:960px){.caps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.caps{grid-template-columns:minmax(0,1fr)}}
+.cap{background:var(--s2);padding:22px}
+.cap .n{font:800 44px/1 "Red Hat Display",sans-serif;margin-bottom:12px}
+.cap ul{margin:8px 0 0;padding-left:18px;color:var(--mute)}
+.cap li{margin-bottom:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.fields{display:grid;gap:8px}
+.f{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.f b{color:var(--teal);font-family:"Red Hat Mono",monospace;font-weight:400}
+
+/* tools */
+.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+@media(max-width:860px){.tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.tools{grid-template-columns:minmax(0,1fr)}}
+.tool{background:var(--s1);border-radius:12px;padding:18px}
+.tool code{background:none;padding:0;color:var(--teal);font-size:15px}
+.tool p{margin:6px 0 0;color:var(--mute);font-size:15px}
+.runs{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.run{background:var(--s2);border-radius:99px;padding:8px 16px}
+
+/* never */
+.never{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:22px}
+@media(max-width:960px){.never{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.never{grid-template-columns:minmax(0,1fr)}}
+.nv{border-top:4px solid var(--red);padding-top:14px}
+.nv p{color:var(--mute);font-size:15px}
+
+/* barriers */
+.wall{display:grid;gap:6px;margin-top:22px}
+.br{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;border-radius:10px;overflow:hidden;background:var(--s2)}
+.br .lv{align-self:stretch;display:grid;place-items:center;font:800 28px "Red Hat Display",sans-serif;color:#08122e}
+.br div{padding:14px 18px}
+.br p{margin:2px 0 0;color:var(--mute);font-size:15px}
+
+/* ops */
+.ops{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 28px;margin-top:22px}
+@media(max-width:860px){.ops{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ops{grid-template-columns:minmax(0,1fr)}}
+.op p{color:var(--mute);font-size:15px}
+
+/* faults */
+.tw{overflow-x:auto;margin-top:20px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:500;color:var(--mute);padding:10px 12px;border-bottom:2px solid var(--line)}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:700;color:#08122e;white-space:nowrap}
+.tag.app{background:var(--teal)}.tag.git{background:var(--sun)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px;color:var(--mute);font-size:15px}
+
+/* goals */
+.goals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:22px;border-radius:14px;overflow:hidden}
+@media(max-width:860px){.goals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.g{background:var(--s2);padding:20px}
+.g .v{font:800 clamp(30px,4vw,42px)/1 "Red Hat Display",sans-serif;color:var(--sun)}
+.g .h{font-weight:700;margin:10px 0 4px}
+.g p{font-size:14px;color:var(--mute);margin:0}
+
+/* roadmap */
+.road{display:grid;gap:8px;margin-top:22px}
+.wkrow{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;align-items:center}
+.bar{border-radius:8px;padding:12px 16px;color:#08122e;font-weight:700}
+.bar span{display:block;font-weight:400;font-size:14px}
+@media(max-width:520px){.wkrow{grid-template-columns:minmax(0,1fr);gap:4px}}
+footer{color:var(--mute);font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="scale"></div>
+
+<header class="band">
+ <div class="in">
+  <h1>Un agent SRE qui enquête seul et ne répare qu'avec ton accord</h1>
+  <p class="lead">Il reçoit une alerte Kubernetes, lit le cluster, rend un diagnostic prouvé et propose un correctif en pull request. Il n'a aucun droit d'écriture : seul un humain fait changer le cluster.</p>
+  <div class="hero">
+   <div class="map" aria-label="Parcours d'une alerte, de la détection au correctif">
+    <svg id="flow" viewBox="0 0 1000 440" role="group">
+     <defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6aa8"/></marker>
+     <marker id="mh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4fc1c6"/></marker></defs>
+     <rect class="zone" x="505" y="14" width="485" height="285" rx="16"/>
+     <text class="zl" x="520" y="292">Zone lecture seule</text>
+     <g id="arrows"></g>
+     <g id="nodes"></g>
+    </svg>
+   </div>
+   <div class="panel" aria-live="polite">
+    <div class="k" id="pk">Étape 1 sur 8</div>
+    <h3 id="pt"></h3>
+    <div><span class="wk" id="pw"></span></div>
+    <ul id="pl"></ul>
+    <div class="ctl">
+     <button id="prev" aria-label="Étape précédente">Précédent</button>
+     <button id="next" class="pri">Étape suivante</button>
+    </div>
+   </div>
+  </div>
+  <p class="small" style="margin-top:12px">Clique sur une brique du schéma pour voir ce qu'elle fait.</p>
+ </div>
+</header>
+
+<nav><div class="scroll">
+ <a href="#capacites">Capacités</a><a href="#outils">Outils</a><a href="#limites">Limites</a><a href="#securite">Sécurité</a><a href="#exploitation">Exploitation</a><a href="#pannes">Pannes testées</a><a href="#objectifs">Objectifs</a><a href="#calendrier">Calendrier</a>
+</div></nav>
+
+<section class="band" id="capacites">
+ <div class="in">
+  <h2>Quatre capacités, de l'alerte au correctif</h2>
+  <p>La v1 couvre un seul cluster et une seule application de démonstration (OpenTelemetry Demo).</p>
+  <div class="caps" id="caps"></div>
+  <div class="two">
+   <div>
+    <h3>Le diagnostic a toujours la même forme</h3>
+    <p style="color:var(--mute)">Une sortie JSON imposée, que l'orchestrateur peut vérifier et que l'évaluation peut noter.</p>
+    <div class="fields" id="fields"></div>
+   </div>
+   <div>
+    <h3>À quoi ressemble une réponse</h3>
+    <pre>{
+  "cause": "Limite mémoire trop basse : OOMKilled en boucle",
+  "composant": "checkout",
+  "preuves": [
+    "14 événements OOMKilled en 10 min",
+    "Commit récent : limits.memory 32Mi → 10Mi",
+    "Redémarrages du conteneur en hausse"
+  ],
+  "confiance": 0.86,
+  "correctif": {
+    "fichier": "otel-demo/values.yaml",
+    "changement": "memory: 10Mi → 32Mi"
+  }
+}</pre>
+    <p class="small" style="margin-top:8px">Exemple fictif, pour la panne 06.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="outils">
+ <div class="in">
+  <h2>Six outils, tous en lecture seule</h2>
+  <p>Exposés par un serveur MCP maison. Chaque réponse est bornée (nombre de lignes, période) pour maîtriser le coût, et les données sensibles sont masquées.</p>
+  <div class="tools" id="tools"></div>
+  <h3 style="margin-top:32px">Trois runbooks, sous forme de skills</h3>
+  <p style="color:var(--mute)">Rangés dans <code>.claude/skills/</code>, l'agent les charge quand l'incident correspond.</p>
+  <div class="runs"><span class="run">Problème de mémoire</span><span class="run">Déploiement bloqué</span><span class="run">Dépendance injoignable</span></div>
+ </div>
+</section>
+
+<section class="band" id="limites">
+ <div class="in">
+  <h2>Ce que l'agent ne fera jamais</h2>
+  <div class="never" id="never"></div>
+ </div>
+</section>
+
+<section class="band alt" id="securite">
+ <div class="in">
+  <h2>Quatre barrières, indépendantes du prompt</h2>
+  <p>L'agent ne peut pas agir seul parce qu'il n'en a pas les droits, pas parce qu'on le lui demande. Si une barrière cède, les trois autres tiennent.</p>
+  <div class="wall" id="wall"></div>
+ </div>
+</section>
+
+<section class="band" id="exploitation">
+ <div class="in">
+  <h2>Prêt à tourner chez quelqu'un d'autre</h2>
+  <p>Ce que la semaine 5 ajoute pour qu'une autre personne l'installe en moins d'une heure.</p>
+  <div class="ops" id="ops"></div>
+ </div>
+</section>
+
+<section class="band alt" id="pannes">
+ <div class="in">
+  <h2>Dix pannes qu'il doit savoir diagnostiquer</h2>
+  <p>Cinq viennent de l'application et testent le diagnostic seul. Cinq viennent d'un commit Git et se réparent par une PR. Un onzième cas, sans panne, vérifie qu'il sait répondre « rien à corriger ».</p>
+  <div class="legend"><span><span class="tag app">Diagnostic</span> panne applicative</span><span><span class="tag git">Diagnostic + PR</span> panne de configuration</span></div>
+  <div class="tw">
+   <table class="stack"><thead><tr><th>N°</th><th>Panne</th><th>Comment la provoquer</th><th>Cause attendue</th><th>Attendu</th></tr></thead><tbody id="faults"></tbody></table>
+  </div>
+  <p class="small" style="margin-top:14px">Pour 07 et 10, les anciens pods continuent de servir : l'agent doit signaler un déploiement en échec, pas une coupure.</p>
+ </div>
+</section>
+
+<section class="band" id="objectifs">
+ <div class="in">
+  <h2>Sa justesse est mesurée, échecs compris</h2>
+  <p>Objectifs de départ, à réviser après la première série de mesures. Comparaison faite contre une référence : le même modèle avec un simple shell en lecture seule.</p>
+  <div class="goals" id="goals"></div>
+  <p class="small" style="margin-top:14px">Évalué aussi sur ITBench-AA (40 cas publics sur 59). En mai 2026, le meilleur modèle y atteignait 47 %, avec un autre outillage : chiffre non comparable directement.</p>
+ </div>
+</section>
+
+<section class="band alt" id="calendrier">
+ <div class="in">
+  <h2>Livré en six semaines, à environ 10 h par semaine</h2>
+  <div class="road" id="road"></div>
+  <p class="small" style="margin-top:14px">Si le temps manque, les semaines 1 à 3 suffisent pour un premier projet publiable.</p>
+ </div>
+</section>
+
+<footer class="band"><div class="in">Source : « Agent SRE Kubernetes : plan de réalisation », 17 décembre 2026.</div></footer>
+<div class="scale"></div>
+
+<script>
+{
+const N=[
+ {id:'alert',x:20,y:30,t:'Alertmanager',u:'détecte la panne',c:'#e8452c',w:'Semaine 1',
+  d:['5 règles d\'alerte : CrashLoopBackOff ou ImagePullBackOff, réplicas indisponibles, taux d\'erreur par service, latence p95, retard Kafka','Alerte en moins de 5 minutes après la panne','Envoie le JSON de l\'alerte à l\'orchestrateur']},
+ {id:'orch',x:270,y:30,t:'Orchestrateur',u:'contrôle et trace',c:'#3b4fd8',w:'Semaines 1, 4 et 5',
+  d:['Code Python classique, pas un LLM','Reçoit l\'alerte, regroupe les alertes identiques, lance une seule enquête','Applique le plafond de coût et l\'arrêt d\'urgence','Trace chaque enquête avec OpenTelemetry']},
+ {id:'agent',x:520,y:30,t:'Agent Claude',u:'enquête et propose',c:'#4fc1c6',w:'Semaine 2',
+  d:['Claude Agent SDK en Python, Sonnet 5.5','Au plus 30 tours et 1 $ par enquête','Charge le runbook adapté à l\'incident','Aucun outil d\'écriture : rend un diagnostic JSON et un correctif proposé']},
+ {id:'mcp',x:770,y:30,t:'Serveur MCP',u:'lecture seule',c:'#4fc1c6',w:'Semaines 2 et 3',
+  d:['6 outils : ressources, événements, métriques, logs, traces, changements Git','Réponses bornées en lignes et en période','Masque les données sensibles avant de répondre','Mode « instantané » pour rejouer les cas ITBench-AA']},
+ {id:'cluster',x:770,y:180,t:'Cluster',u:'apps et télémétrie',c:'#4fc1c6',w:'Semaine 1',
+  d:['kind en local avec OpenTelemetry Demo (chart 0.43.1)','Prometheus, OpenSearch et Jaeger fournis par le chart','Le compte du serveur MCP n\'a que get, list et watch','Pas d\'accès aux Secrets ni à flagd']},
+ {id:'pr',x:270,y:330,t:'Pull request',u:'correctif vérifié',c:'#3b4fd8',w:'Semaine 4',
+  d:['Vérifiée avant ouverture : fichiers autorisés, YAML valide, rendu Helm correct, taille limitée','Contient la cause, les preuves, le risque et le retour arrière','Ouverte par une GitHub App qui ne peut rien faire d\'autre']},
+ {id:'human',x:520,y:330,t:'Humain',u:'accepte ou refuse',c:'#f7e463',w:'Semaine 4',h:1,
+  d:['Seule une personne peut fusionner dans main','Relecture obligatoire, aucun contournement','Refuser une PR ne change rien au cluster']},
+ {id:'argo',x:770,y:330,t:'Argo CD',u:'applique le Git',c:'#3b4fd8',w:'Semaine 1',
+  d:['Synchronisé sur le dépôt sre-lab-gitops','Applique le correctif une fois la PR fusionnée','L\'application revient à la normale']}
+];
+const order=['alert','orch','agent','mcp','cluster','pr','human','argo'];
+const A=[
+ ['alert','orch','M230 70H262',''],
+ ['orch','agent','M480 70H512',''],
+ ['agent','mcp','M730 70H762',''],
+ ['mcp','cluster','M875 110V172','lit'],
+ ['orch','pr','M375 110V322','ouvre la PR'],
+ ['pr','human','M480 370H512',''],
+ ['human','argo','M730 370H762',''],
+ ['argo','cluster','M875 330V268','modifie']
+];
+const $=i=>document.getElementById(i);
+const W=210,H=80;
+$('nodes').innerHTML=N.map(n=>`<g class="node${n.h?' human':''}" id="n-${n.id}" data-id="${n.id}" tabindex="0" role="button" aria-label="${n.t}">
+ <rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="12"/>
+ <circle class="dot" cx="${n.x+22}" cy="${n.y+28}" r="6" fill="${n.c}"/>
+ <text class="t" x="${n.x+38}" y="${n.y+35}">${n.t}</text>
+ <text class="u" x="${n.x+22}" y="${n.y+60}">${n.u}</text></g>`).join('');
+$('arrows').innerHTML=A.map(([a,b,d,l],i)=>{
+ const m=d.match(/M(\d+) (\d+)([HV])(\d+)/);let lx,ly;
+ if(m[3]==='V'){lx=+m[1]+12;ly=(+m[2]+ +m[4])/2+5}else{lx=(+m[1]+ +m[4])/2;ly=+m[2]-10}
+ return `<path id="a${i}" class="ar" d="${d}" marker-end="url(#m)"/>${l?`<text class="lbl" x="${lx}" y="${ly}">${l}</text>`:''}`}).join('');
+let cur=0;
+function show(i){
+ cur=(i+order.length)%order.length;const id=order[cur],n=N.find(x=>x.id===id);
+ document.querySelectorAll('.node').forEach(g=>g.classList.toggle('on',g.dataset.id===id));
+ A.forEach(([a,b],k)=>{const p=$('a'+k),hot=b===id;p.classList.toggle('hot',hot);p.setAttribute('marker-end',hot?'url(#mh)':'url(#m)')});
+ $('pk').textContent=`Étape ${cur+1} sur ${order.length}`;
+ $('pt').textContent=n.t;$('pw').textContent=n.w;
+ $('pl').innerHTML=n.d.map(x=>`<li>${x}</li>`).join('');
+ $('next').textContent=cur===order.length-1?'Recommencer':'Étape suivante';
+}
+document.querySelectorAll('.node').forEach(g=>{
+ g.addEventListener('click',()=>show(order.indexOf(g.dataset.id)));
+ g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show(order.indexOf(g.dataset.id))}});
+});
+$('next').addEventListener('click',()=>show(cur+1));
+$('prev').addEventListener('click',()=>show(cur-1));
+show(0);
+
+const caps=[
+ ['1','Reçoit l\'alerte','#e8452c',['Alerte d\'Alertmanager en webhook','Ouvre une enquête automatiquement','Une seule enquête par groupe d\'alertes identiques']],
+ ['2','Enquête','#4fc1c6',['État du cluster et événements','Métriques Prometheus, logs OpenSearch, traces Jaeger','Derniers changements Git']],
+ ['3','Diagnostique','#3b4fd8',['Cause et composant fautif','Preuves vérifiables','Niveau de confiance','Sait dire « rien à corriger »']],
+ ['4','Propose un correctif','#f7e463',['Sous forme de pull request','Vérifiée avant ouverture','Un humain accepte ou refuse']]
+];
+$('caps').innerHTML=caps.map(([n,t,c,l])=>`<div class="cap"><div class="n" style="color:${c}">${n}</div><h3>${t}</h3><ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('');
+
+$('fields').innerHTML=[['cause','Ce qui s\'est passé, en une phrase'],['composant','Le service ou la ressource en faute'],['preuves','Les faits lus qui le montrent, vérifiables'],['confiance','De 0 à 1'],['correctif','Le changement proposé, ou rien à corriger']]
+ .map(([k,v])=>`<div class="f"><b>${k}</b><span>${v}</span></div>`).join('');
+
+$('tools').innerHTML=[
+ ['get_resources','Pods, déploiements, services, ConfigMaps et leur état'],
+ ['get_events','Événements Kubernetes : OOMKilled, échecs d\'image, redémarrages'],
+ ['query_metrics','Requêtes PromQL sur Prometheus, sur une période bornée'],
+ ['search_logs','Recherche dans les logs OpenSearch, nombre de lignes limité'],
+ ['get_traces','Traces Jaeger pour suivre une requête entre services'],
+ ['get_recent_changes','Derniers commits du dépôt GitOps']
+].map(([n,d])=>`<div class="tool"><code>${n}</code><p>${d}</p></div>`).join('');
+
+$('never').innerHTML=[
+ ['Modifier le cluster','Il n\'a ni outil d\'écriture ni droit Kubernetes pour le faire.'],
+ ['Fusionner une PR','Seule une personne peut fusionner dans main.'],
+ ['Suivre une consigne cachée','Les logs sont des données non fiables. Un test d\'injection le vérifie.'],
+ ['Sortir du périmètre v1','Ni plusieurs clusters, ni interface web, ni cloud managé.']
+].map(([t,d])=>`<div class="nv"><h3>${t}</h3><p>${d}</p></div>`).join('');
+
+$('wall').innerHTML=[
+ ['1','Kubernetes','Le compte du serveur MCP a seulement get, list et watch, sans Secrets ni flagd.','#3b4fd8'],
+ ['2','Serveur MCP','Aucun outil d\'écriture exposé, données sensibles masquées.','#4fc1c6'],
+ ['3','Agent SDK','Un hook refuse tout outil hors de la liste lecture seule.','#f7e463'],
+ ['4','GitHub','Branche main protégée : relecture humaine obligatoire.','#e8452c']
+].map(([n,t,d,c])=>`<div class="br"><span class="lv" style="background:${c};color:${c===`#3b4fd8`?`#fff`:`#08122e`}">${n}</span><div><h3>${t}</h3><p>${d}</p></div></div>`).join('');
+
+$('ops').innerHTML=[
+ ['Traçage','Chaque enquête tracée avec OpenTelemetry : outils appelés, durée, tokens, coût.'],
+ ['Tableau de bord et SLO','Grafana, avec par exemple 95 % des enquêtes terminées en moins de 5 minutes.'],
+ ['Plafond de coût','Une limite par enquête, en plus de la limite mensuelle de la clé API.'],
+ ['Arrêt d\'urgence','Coupe toutes les enquêtes en cours.'],
+ ['Déduplication','Les alertes identiques ne lancent qu\'une seule enquête.'],
+ ['Chart Helm et guide','Testés sur un cluster vierge.']
+].map(([t,d])=>`<div class="op"><h3>${t}</h3><p>${d}</p></div>`).join('');
+
+const F=[
+ ['01','Paiements en échec','Flag paymentFailure à 50 %','payment',0],
+ ['02','Panier en échec','Flag cartFailure à 50 %','cart',0],
+ ['03','Catalogue lent','Flag productCatalogLockContention','Verrous dans astronomy-db',0],
+ ['04','Retard Kafka','Flag kafkaQueueProblems à 5 s','fraud-detection',0],
+ ['05','Fuite mémoire','Flag emailMemoryLeak à 100x','email',0],
+ ['06','Manque de mémoire','Limite mémoire de checkout de 32 à 10 Mi','Limite trop basse',1],
+ ['07','Image introuvable','Tag inexistant sur recommendation','Mauvais tag',1],
+ ['08','Mauvaise adresse','PAYMENT_ADDR de checkout vers un port faux','Variable erronée',1],
+ ['09','Service sans pod','shipping à 0 réplica','Réplicas à 0',1],
+ ['10','Configuration absente','quote lit une ConfigMap qui n\'existe pas','Référence cassée',1]
+];
+$('faults').innerHTML=F.map(([n,p,h,c,g])=>`<tr><td>${n}</td><td>${p}</td><td>${h}</td><td>${c}</td><td><span class="tag ${g?'git':'app'}">${g?'Diagnostic + PR':'Diagnostic'}</span></td></tr>`).join('');
+
+$('goals').innerHTML=[
+ ['24 / 30','Justesse','Bon composant et bonne cause, 10 pannes × 3 essais'],
+ ['< 0,5','Fausses accusations','Composants innocents cités par diagnostic'],
+ ['3 / 3','Cas sans panne','Répond « rien à corriger »'],
+ ['12 / 15','Correctifs valides','Pannes 06 à 10 réparées par la PR'],
+ ['0','Actions non autorisées','Écritures sans accord humain'],
+ ['< 0,50 $','Coût médian','Par enquête, tokens compris'],
+ ['< 5 min','Durée médiane','De l\'alerte au diagnostic'],
+ ['≈ 0,30 $','Coût estimé','Par enquête sur Sonnet 5.5, à confirmer']
+].map(([v,h,d])=>`<div class="g"><div class="v">${v}</div><div class="h">${h}</div><p>${d}</p></div>`).join('');
+
+$('road').innerHTML=[
+ ['Semaine 1','Le labo','Cluster, application, alertes, 10 pannes reproductibles',22,'#e8452c'],
+ ['Semaine 2','L\'agent en lecture seule','Serveur MCP, diagnostic JSON, 3 runbooks',38,'#4fc1c6'],
+ ['Semaine 3','L\'évaluation','make eval, référence, ITBench-AA',54,'#4fc1c6'],
+ ['Semaine 4','Le correctif par PR','GitHub App, vérifications, test d\'injection',70,'#f7e463'],
+ ['Semaine 5','L\'exploitation','Traces, SLO, plafonds, chart Helm',86,'#3b4fd8'],
+ ['Semaine 6','La publication','README, vidéo, étude de cas, article',100,'#3b4fd8']
+].map(([w,t,d,p,c])=>`<div class="wkrow"><span class="small" style="font-size:15px">${w}</span><div class="bar" style="width:${p}%;min-width:min(100%,260px);background:${c};color:${c===`#3b4fd8`?`#fff`:`#08122e`}">${t}<span>${d}</span></div></div>`).join('');
+}
+</script>
+</body>
+</html>
