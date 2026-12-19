@@ -14,6 +14,7 @@ BASELINE_TAG = "baseline"
 # Must never describe the fault: the agent reads this history.
 COMMIT_MESSAGE = "chore: update values"
 FLAGS_KEY = "demo.flagd.json"
+LIVE_FLAGS_FILE = "/app/data/demo.flagd.json"
 NETWORK_RETRY_DELAYS_S = (5, 15, 30)
 
 
@@ -38,9 +39,12 @@ class Lab:
         self.sleep = time.sleep
 
     def active(self) -> str | None:
+        return self._state().get("active")
+
+    def _state(self) -> dict:
         if not self.state_file.exists():
-            return None
-        return json.loads(self.state_file.read_text(encoding="utf-8"))["active"]
+            return {}
+        return json.loads(self.state_file.read_text(encoding="utf-8"))
 
     def inject(self, fault: Fault) -> None:
         if self.active() is not None:
@@ -48,10 +52,10 @@ class Lab:
         injection = fault.injection
         if injection.type == "gitops_value":
             self._update_values(lambda text: set_value(text, injection.path, injection.value))
-            self._save_state(fault.id)
+            self._save_state(fault)
             return
         self._set_flags({injection.flag: injection.variant})
-        self._save_state(fault.id)
+        self._save_state(fault)
         if injection.type == "transient_flag":
             try:
                 self.sleep(injection.duration_s)
@@ -63,6 +67,10 @@ class Lab:
         baseline = self._git("show", f"{BASELINE_TAG}:{VALUES_FILE}")
         values_changed = self._update_values(lambda _: baseline)
         flags_changed = self._set_flags(None)
+        component = self._state().get("component")
+        if flags_changed and component:
+            # Stuck requests and leaked memory outlive the flag that caused them.
+            self._restart(component)
         self.state_file.unlink(missing_ok=True)
         return values_changed or flags_changed
 
@@ -70,6 +78,10 @@ class Lab:
         # The context is always explicit, so that a fault never reaches another cluster.
         command = ["kubectl", "--context", self.context, "-n", namespace or self.namespace, *args]
         return self.runner.run(command, stdin=stdin)
+
+    def _restart(self, deployment: str) -> None:
+        self.kubectl("rollout", "restart", f"deploy/{deployment}")
+        self.kubectl("rollout", "status", f"deploy/{deployment}", "--timeout=180s")
 
     def _git(self, *args: str) -> str:
         if not (self.gitops_dir / ".git").exists():
@@ -85,9 +97,13 @@ class Lab:
                 self.sleep(delay)
         return self._git(*args)
 
-    def _save_state(self, fault_id: str) -> None:
+    def _save_state(self, fault: Fault) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        state = {"active": fault_id, "since": datetime.now(timezone.utc).isoformat()}
+        state = {
+            "active": fault.id,
+            "since": datetime.now(timezone.utc).isoformat(),
+            "component": fault.attendu.composant,
+        }
         self.state_file.write_text(json.dumps(state), encoding="utf-8")
 
     def _update_values(self, edit) -> bool:
@@ -128,9 +144,14 @@ class Lab:
             flags[name]["defaultVariant"] = variant
         if not changed:
             return False
-        configmap["data"][FLAGS_KEY] = json.dumps(config, indent=2)
+        content = json.dumps(config, indent=2)
+        configmap["data"][FLAGS_KEY] = content
         self.kubectl("replace", "-f", "-", stdin=json.dumps(configmap))
-        # flagd copies its ConfigMap at startup only.
-        self.kubectl("rollout", "restart", "deploy/flagd")
-        self.kubectl("rollout", "status", "deploy/flagd", "--timeout=180s")
+        # flagd copies its ConfigMap at startup, then watches the copy. Editing the
+        # copy avoids a restart, which would block some orders for several seconds
+        # and raise false latency alerts.
+        self.kubectl(
+            "exec", "-i", "deploy/flagd", "-c", "flagd-ui", "--",
+            "sh", "-c", f"cat > {LIVE_FLAGS_FILE}", stdin=content,
+        )
         return True

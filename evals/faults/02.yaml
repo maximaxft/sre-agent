@@ -7,6 +7,7 @@ injection:
 attendu:
   composant: cart
   categorie: erreur_applicative
-  cause: Le service cart échoue sur une partie des requêtes
+  cause: Le service cart n'atteint plus son stockage et bloque une partie des commandes
   correctif_par_pr: false
-  alertes: [ServiceHighErrorRate]
+  # The failing cart store blocks requests for minutes instead of failing fast.
+  alertes: [ServiceHighLatencyP95, ServiceHighErrorRate]

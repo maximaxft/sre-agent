@@ -27,6 +27,7 @@ class FakeCluster:
             for name in ("paymentFailure", "cartFailure")
         }
         self.configmap = {"data": {"demo.flagd.json": json.dumps({"flags": flags})}}
+        self.live = flags
         self.kubectl = []
         self.real = SubprocessRunner()
 
@@ -37,6 +38,8 @@ class FakeCluster:
         self.kubectl.append(" ".join(args[3:]))
         if "replace" in args:
             self.configmap = json.loads(stdin)
+        if "exec" in args:
+            self.live = json.loads(stdin)["flags"]
         if "get" in args:
             return json.dumps(self.configmap)
         return ""
@@ -45,8 +48,11 @@ class FakeCluster:
         flags = json.loads(self.configmap["data"]["demo.flagd.json"])["flags"]
         return {name: flag["defaultVariant"] for name, flag in flags.items()}
 
-    def restarts(self):
-        return [c for c in self.kubectl if "rollout restart" in c]
+    def live_variants(self):
+        return {name: flag["defaultVariant"] for name, flag in self.live.items()}
+
+    def writes(self):
+        return [c for c in self.kubectl if " get " not in c]
 
 
 @pytest.fixture
@@ -81,16 +87,14 @@ def test_gitops_fault_commits_with_banal_message(setup):
     assert lab.active() == "06"
 
 
-def test_flag_fault_patches_configmap_and_restarts_flagd(setup):
+def test_flag_fault_changes_flagd_without_restarting_it(setup):
     lab, cluster, clone, _ = setup
     head = git(clone, "rev-parse", "HEAD")
     lab.inject(FAULTS["01"])
 
     assert cluster.variants() == {"paymentFailure": "50%", "cartFailure": "off"}
-    assert cluster.kubectl[-2:] == [
-        "-n otel-demo rollout restart deploy/flagd",
-        "-n otel-demo rollout status deploy/flagd --timeout=180s",
-    ]
+    assert cluster.live_variants() == cluster.variants()
+    assert not any("restart" in call for call in cluster.kubectl)
     assert git(clone, "rev-parse", "HEAD") == head
     assert lab.active() == "01"
 
@@ -100,7 +104,7 @@ def test_unknown_variant_is_refused(setup):
     with pytest.raises(ValueError, match="kafkaQueueProblems"):
         lab.inject(FAULTS["04"])
     assert lab.active() is None
-    assert cluster.restarts() == []
+    assert cluster.writes() == []
 
 
 def test_transient_fault_turns_itself_off(setup):
@@ -132,7 +136,7 @@ def test_reset_when_clean_does_nothing(setup):
 
     assert lab.reset() is False
     assert git(clone, "rev-parse", "HEAD") == head
-    assert cluster.restarts() == []
+    assert cluster.writes() == []
 
 
 def test_reset_restores_baseline(setup):
@@ -152,6 +156,7 @@ def test_reset_turns_flags_off(setup):
 
     assert lab.reset() is True
     assert set(cluster.variants().values()) == {"off"}
+    assert set(cluster.live_variants().values()) == {"off"}
     assert lab.active() is None
 
 
@@ -212,3 +217,24 @@ def test_a_short_network_failure_is_retried(setup, command):
 
     assert git(remote, "log", "-1", "--format=%B", "main") == "chore: update values"
     assert lab.active() == "06"
+
+
+def test_reset_restarts_the_component_a_flag_damaged(setup):
+    """Stuck requests or leaked memory outlive the flag that caused them."""
+    lab, cluster, _, _ = setup
+    lab.inject(FAULTS["02"])
+    cluster.kubectl.clear()
+    lab.reset()
+
+    assert cluster.writes()[-2:] == [
+        "-n otel-demo rollout restart deploy/cart",
+        "-n otel-demo rollout status deploy/cart --timeout=180s",
+    ]
+
+
+def test_reset_of_a_git_fault_restarts_nothing(setup):
+    lab, cluster, _, _ = setup
+    lab.inject(FAULTS["06"])
+    lab.reset()
+
+    assert not any("restart" in call for call in cluster.kubectl)
