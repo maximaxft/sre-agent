@@ -27,7 +27,8 @@ spec:
       name: flagd-config
       jsonPointers: [/data]
   syncPolicy:
-    automated: {}
+    automated:
+      prune: true
     syncOptions:
       - CreateNamespace=true
       - RespectIgnoreDifferences=true

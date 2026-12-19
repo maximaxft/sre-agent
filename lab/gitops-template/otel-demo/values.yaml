@@ -1,5 +1,28 @@
 # Values for the opentelemetry-demo chart, version 0.43.1.
 # Everything not listed here keeps the chart default.
+# Lighter than the default, to fit on a 16 GB machine.
+components:
+  load-generator:
+    envOverrides:
+      # Plain HTTP traffic only: the browser traffic starts several Chrome processes.
+      - name: LOCUST_BROWSER_TRAFFIC_ENABLED
+        value: "false"
+  # With the default 75Mi, flagd re-reads its own binary from disk in a loop
+  # and slows down every service that asks for a flag.
+  flagd:
+    resources:
+      limits:
+        memory: 300Mi
+  # AI assistant and documentation services, unrelated to the faults.
+  agent:
+    enabled: false
+  chatbot:
+    enabled: false
+  mcp:
+    enabled: false
+  telemetry-docs:
+    enabled: false
+
 prometheus:
   # Reload Prometheus when the alert rules change, without a restart.
   configmapReload:
