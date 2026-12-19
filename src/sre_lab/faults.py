@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sre_lab.catalog import Fault
-from sre_lab.runner import Runner
+from sre_lab.runner import CommandError, Runner
 from sre_lab.values_edit import set_value
 
 VALUES_FILE = "otel-demo/values.yaml"
@@ -14,6 +14,7 @@ BASELINE_TAG = "baseline"
 # Must never describe the fault: the agent reads this history.
 COMMIT_MESSAGE = "chore: update values"
 FLAGS_KEY = "demo.flagd.json"
+NETWORK_RETRY_DELAYS_S = (5, 15, 30)
 
 
 class FaultActiveError(RuntimeError):
@@ -75,6 +76,15 @@ class Lab:
             raise RuntimeError(f"no GitOps clone in {self.gitops_dir}: run `make gitops-init` first")
         return self.runner.run(["git", *args], cwd=self.gitops_dir)
 
+    def _git_network(self, *args: str) -> str:
+        """Retry for a while: a full verification lasts about an hour."""
+        for delay in NETWORK_RETRY_DELAYS_S:
+            try:
+                return self._git(*args)
+            except CommandError:
+                self.sleep(delay)
+        return self._git(*args)
+
     def _save_state(self, fault_id: str) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         state = {"active": fault_id, "since": datetime.now(timezone.utc).isoformat()}
@@ -83,7 +93,7 @@ class Lab:
     def _update_values(self, edit) -> bool:
         if self._git("status", "--porcelain").strip():
             raise RuntimeError(f"{self.gitops_dir} has uncommitted changes: commit or discard them first")
-        self._git("pull", "--ff-only")
+        self._git_network("pull", "--ff-only")
         path = self.gitops_dir / VALUES_FILE
         before = path.read_text(encoding="utf-8")
         after = edit(before)
@@ -94,7 +104,7 @@ class Lab:
             path.write_text(after, encoding="utf-8", newline="\n")
             self._git("add", VALUES_FILE)
             self._git("commit", "-m", COMMIT_MESSAGE)
-            self._git("push")
+            self._git_network("push")
         except Exception:
             self._git("reset", "--hard", head)
             raise

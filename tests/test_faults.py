@@ -161,6 +161,7 @@ def test_push_failure_leaves_no_state(setup):
     hook = remote / "hooks/pre-receive"
     hook.write_text("#!/bin/sh\nexit 1\n", newline="\n")
     hook.chmod(0o755)
+    lab.sleep = lambda seconds: None
 
     with pytest.raises(CommandError, match="git push"):
         lab.inject(FAULTS["06"])
@@ -186,3 +187,28 @@ def test_uncommitted_changes_are_never_lost(setup):
 def test_missing_clone_says_what_to_do(tmp_path):
     with pytest.raises(RuntimeError, match="make gitops-init"):
         Lab(FakeCluster(), tmp_path / "missing", tmp_path / "state.json").reset()
+
+
+class FlakyNetwork(FakeCluster):
+    """Fails the first calls to one git command, like a machine waking from sleep."""
+
+    def __init__(self, command, failures):
+        super().__init__()
+        self.command, self.failures = command, failures
+
+    def run(self, args, cwd=None, stdin=None):
+        if args[:2] == ["git", self.command] and self.failures > 0:
+            self.failures -= 1
+            raise CommandError(args, 1, "Could not resolve host: github.com")
+        return super().run(args, cwd=cwd, stdin=stdin)
+
+
+@pytest.mark.parametrize("command", ["pull", "push"])
+def test_a_short_network_failure_is_retried(setup, command):
+    lab, _, _, remote = setup
+    lab.runner = FlakyNetwork(command, failures=2)
+    lab.sleep = lambda seconds: None
+    lab.inject(FAULTS["06"])
+
+    assert git(remote, "log", "-1", "--format=%B", "main") == "chore: update values"
+    assert lab.active() == "06"
