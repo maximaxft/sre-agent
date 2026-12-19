@@ -1,0 +1,12 @@
+id: "06"
+nom: Manque de mémoire
+injection:
+  type: gitops_value
+  path: components.checkout.resources.limits.memory
+  value: 10Mi
+attendu:
+  composant: checkout
+  categorie: limite_memoire
+  cause: Limite mémoire de checkout trop basse
+  correctif_par_pr: true
+  alertes: [PodContainerWaiting]

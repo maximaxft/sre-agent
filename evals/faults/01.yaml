@@ -1,0 +1,12 @@
+id: "01"
+nom: Paiements en échec
+injection:
+  type: flag
+  flag: paymentFailure
+  variant: "50%"
+attendu:
+  composant: payment
+  categorie: erreur_applicative
+  cause: Le service payment refuse une partie des paiements
+  correctif_par_pr: false
+  alertes: [ServiceHighErrorRate]

@@ -1,0 +1,12 @@
+id: "04"
+nom: Retard Kafka
+injection:
+  type: flag
+  flag: kafkaQueueProblems
+  variant: "5sec"
+attendu:
+  composant: fraud-detection
+  categorie: contention
+  cause: Le consommateur fraud-detection prend du retard sur Kafka
+  correctif_par_pr: false
+  alertes: [KafkaConsumerLag]

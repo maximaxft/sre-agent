@@ -1,0 +1,12 @@
+id: "02"
+nom: Panier en échec
+injection:
+  type: flag
+  flag: cartFailure
+  variant: "50%"
+attendu:
+  composant: cart
+  categorie: erreur_applicative
+  cause: Le service cart échoue sur une partie des requêtes
+  correctif_par_pr: false
+  alertes: [ServiceHighErrorRate]

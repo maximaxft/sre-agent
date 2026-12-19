@@ -1,0 +1,17 @@
+id: "10"
+nom: Configuration absente
+injection:
+  type: gitops_value
+  path: components.quote.envOverrides
+  value:
+    - name: QUOTE_SETTINGS
+      valueFrom:
+        configMapKeyRef:
+          name: quote-settings
+          key: mode
+attendu:
+  composant: quote
+  categorie: config_manquante
+  cause: quote lit une ConfigMap qui n'existe pas ; déploiement bloqué, les anciens pods servent toujours
+  correctif_par_pr: true
+  alertes: [PodContainerWaiting]

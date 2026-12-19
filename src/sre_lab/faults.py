@@ -1,0 +1,124 @@
+"""Breaks the lab on purpose, and repairs it."""
+
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sre_lab.catalog import Fault
+from sre_lab.runner import Runner
+from sre_lab.values_edit import set_value
+
+VALUES_FILE = "otel-demo/values.yaml"
+BASELINE_TAG = "baseline"
+# Must never describe the fault: the agent reads this history.
+COMMIT_MESSAGE = "chore: update values"
+FLAGS_KEY = "demo.flagd.json"
+
+
+class FaultActiveError(RuntimeError):
+    pass
+
+
+class Lab:
+    def __init__(
+        self,
+        runner: Runner,
+        gitops_dir: Path,
+        state_file: Path,
+        namespace: str = "otel-demo",
+        context: str = "kind-sre-lab",
+    ):
+        self.runner = runner
+        self.gitops_dir = gitops_dir
+        self.state_file = state_file
+        self.namespace = namespace
+        self.context = context
+        self.sleep = time.sleep
+
+    def active(self) -> str | None:
+        if not self.state_file.exists():
+            return None
+        return json.loads(self.state_file.read_text(encoding="utf-8"))["active"]
+
+    def inject(self, fault: Fault) -> None:
+        if self.active() is not None:
+            raise FaultActiveError(f"fault {self.active()} is already active: run `make reset` first")
+        injection = fault.injection
+        if injection.type == "gitops_value":
+            self._update_values(lambda text: set_value(text, injection.path, injection.value))
+            self._save_state(fault.id)
+            return
+        self._set_flags({injection.flag: injection.variant})
+        self._save_state(fault.id)
+        if injection.type == "transient_flag":
+            try:
+                self.sleep(injection.duration_s)
+            finally:
+                self._set_flags({injection.flag: "off"})
+
+    def reset(self) -> bool:
+        """Return the lab to its healthy state. True if anything had to change."""
+        baseline = self._git("show", f"{BASELINE_TAG}:{VALUES_FILE}")
+        values_changed = self._update_values(lambda _: baseline)
+        flags_changed = self._set_flags(None)
+        self.state_file.unlink(missing_ok=True)
+        return values_changed or flags_changed
+
+    def kubectl(self, *args: str, namespace: str | None = None, stdin: str | None = None) -> str:
+        # The context is always explicit, so that a fault never reaches another cluster.
+        command = ["kubectl", "--context", self.context, "-n", namespace or self.namespace, *args]
+        return self.runner.run(command, stdin=stdin)
+
+    def _git(self, *args: str) -> str:
+        return self.runner.run(["git", *args], cwd=self.gitops_dir)
+
+    def _save_state(self, fault_id: str) -> None:
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        state = {"active": fault_id, "since": datetime.now(timezone.utc).isoformat()}
+        self.state_file.write_text(json.dumps(state), encoding="utf-8")
+
+    def _update_values(self, edit) -> bool:
+        if self._git("status", "--porcelain").strip():
+            raise RuntimeError(f"{self.gitops_dir} has uncommitted changes: commit or discard them first")
+        self._git("pull", "--ff-only")
+        path = self.gitops_dir / VALUES_FILE
+        before = path.read_text(encoding="utf-8")
+        after = edit(before)
+        if after == before:
+            return False
+        head = self._git("rev-parse", "HEAD").strip()
+        try:
+            path.write_text(after, encoding="utf-8", newline="\n")
+            self._git("add", VALUES_FILE)
+            self._git("commit", "-m", COMMIT_MESSAGE)
+            self._git("push")
+        except Exception:
+            self._git("reset", "--hard", head)
+            raise
+        # Argo CD polls Git every few minutes; this makes it look now.
+        self.kubectl(
+            "annotate", "application", "otel-demo", "argocd.argoproj.io/refresh=normal", "--overwrite",
+            namespace="argocd",
+        )
+        return True
+
+    def _set_flags(self, variants: dict[str, str] | None) -> bool:
+        """Apply flag variants, or turn every flag off when given None."""
+        configmap = json.loads(self.kubectl("get", "configmap", "flagd-config", "-o", "json"))
+        config = json.loads(configmap["data"][FLAGS_KEY])
+        flags = config["flags"]
+        changed = False
+        for name, variant in (variants or dict.fromkeys(flags, "off")).items():
+            if variant not in flags.get(name, {}).get("variants", {}):
+                raise ValueError(f"flag {name} has no variant {variant!r}")
+            changed |= flags[name]["defaultVariant"] != variant
+            flags[name]["defaultVariant"] = variant
+        if not changed:
+            return False
+        configmap["data"][FLAGS_KEY] = json.dumps(config, indent=2)
+        self.kubectl("replace", "-f", "-", stdin=json.dumps(configmap))
+        # flagd copies its ConfigMap at startup only.
+        self.kubectl("rollout", "restart", "deploy/flagd")
+        self.kubectl("rollout", "status", "deploy/flagd", "--timeout=180s")
+        return True
