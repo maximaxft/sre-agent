@@ -1,13 +1,74 @@
 SHELL := bash
-PYTHON ?= py -3.11
-VENV_BIN := .venv/$(if $(filter Windows_NT,$(OS)),Scripts,bin)
-PY := $(VENV_BIN)/python
+-include lab.mk
 
-.PHONY: venv test
+ifeq ($(OS),Windows_NT)
+  PYTHON ?= py -3.11
+  PY := .venv/Scripts/python
+else
+  PYTHON ?= python3
+  PY := .venv/bin/python
+endif
 
+ARGOCD_VERSION := v3.6.7
+GITOPS_DIR ?= ../sre-lab-gitops
+KUBECTL := kubectl --context kind-sre-lab
+export GITOPS_DIR GITOPS_REPO_URL
+
+.PHONY: venv test up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
+
+# Create the Python environment.
 venv:
 	$(PYTHON) -m venv .venv
 	$(PY) -m pip install -q -e .[dev]
 
 test:
 	$(PY) -m pytest -q
+
+# Create the cluster and Argo CD, then the demo if GITOPS_REPO_URL is set.
+up:
+	kind get clusters 2>/dev/null | grep -qx sre-lab || kind create cluster --config lab/kind-config.yaml
+	$(KUBECTL) create namespace argocd --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	$(KUBECTL) apply -n argocd --server-side --force-conflicts \
+	  -f https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/install.yaml
+	$(KUBECTL) -n argocd rollout status deploy/argocd-server --timeout=300s
+	$(if $(GITOPS_REPO_URL),$(MAKE) app)
+
+down:
+	kind delete cluster --name sre-lab
+
+check-gitops-url:
+	@test -n "$(GITOPS_REPO_URL)" || { echo "Set GITOPS_REPO_URL: copy lab.mk.example to lab.mk"; exit 1; }
+
+# Deploy the demo application through Argo CD.
+app: check-gitops-url
+	envsubst '$$GITOPS_REPO_URL' < lab/argocd/otel-demo-app.yaml.tpl | $(KUBECTL) apply -f -
+	$(KUBECTL) -n argocd wait application/otel-demo --for=jsonpath='{.status.sync.status}'=Synced --timeout=600s
+	$(KUBECTL) -n otel-demo wait deploy --all --for=condition=Available --timeout=900s
+
+argocd-password:
+	@$(KUBECTL) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+
+# Push the reference values and move the "baseline" tag to them.
+gitops-init: check-gitops-url
+	test -d "$(GITOPS_DIR)/.git" || git clone "$(GITOPS_REPO_URL)" "$(GITOPS_DIR)"
+	cp -r lab/gitops-template/. "$(GITOPS_DIR)/"
+	cd "$(GITOPS_DIR)" && git checkout -q -B main && git add -A && \
+	  { git diff --cached --quiet || git commit -q -m "chore: update values"; } && \
+	  git push -u origin main && git tag -f baseline && git push -f origin baseline
+
+# Receive the alerts on port 9095.
+receiver:
+	$(PY) -m uvicorn orchestrator.receiver:app --host 0.0.0.0 --port 9095
+
+# Break something: make fault F=06
+fault:
+	@test -n "$(F)" || { echo "usage: make fault F=06"; exit 1; }
+	$(PY) -m sre_lab fault $(F)
+
+reset:
+	$(PY) -m sre_lab reset
+
+# Play every fault (about 1 h), or a single one with ONLY=06.
+verify-faults:
+	@curl -fsS -o /dev/null http://localhost:9095/healthz || { echo "Start the receiver first: make receiver"; exit 1; }
+	$(PY) -m sre_lab verify $(if $(ONLY),--only $(ONLY))

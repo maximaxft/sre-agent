@@ -71,6 +71,8 @@ class Lab:
         return self.runner.run(command, stdin=stdin)
 
     def _git(self, *args: str) -> str:
+        if not (self.gitops_dir / ".git").exists():
+            raise RuntimeError(f"no GitOps clone in {self.gitops_dir}: run `make gitops-init` first")
         return self.runner.run(["git", *args], cwd=self.gitops_dir)
 
     def _save_state(self, fault_id: str) -> None:

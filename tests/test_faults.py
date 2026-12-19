@@ -181,3 +181,8 @@ def test_uncommitted_changes_are_never_lost(setup):
         lab.reset()
 
     assert (clone / "otel-demo/values.yaml").read_text() == "mine: true\n"
+
+
+def test_missing_clone_says_what_to_do(tmp_path):
+    with pytest.raises(RuntimeError, match="make gitops-init"):
+        Lab(FakeCluster(), tmp_path / "missing", tmp_path / "state.json").reset()
