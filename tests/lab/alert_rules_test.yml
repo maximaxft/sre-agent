@@ -1,0 +1,121 @@
+rule_files: [rules.yml]
+evaluation_interval: 15s
+tests:
+  - name: a container stuck in a waiting state
+    interval: 15s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="otel-demo",pod="checkout-1",container="checkout",reason="CrashLoopBackOff"}'
+        values: '1x20'
+      - series: 'kube_pod_container_status_waiting_reason{namespace="otel-demo",pod="quote-1",container="quote",reason="CreateContainerConfigError"}'
+        values: '1x20'
+      - series: 'kube_pod_container_status_waiting_reason{namespace="otel-demo",pod="ad-1",container="ad",reason="ContainerCreating"}'
+        values: '1x20'
+      - series: 'kube_pod_container_status_waiting_reason{namespace="other",pod="x-1",container="x",reason="CrashLoopBackOff"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PodContainerWaiting
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: PodContainerWaiting
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: otel-demo, pod: checkout-1, container: checkout, reason: CrashLoopBackOff}
+            exp_annotations: {summary: "Container checkout in pod checkout-1 is waiting: CrashLoopBackOff"}
+          - exp_labels: {severity: critical, namespace: otel-demo, pod: quote-1, container: quote, reason: CreateContainerConfigError}
+            exp_annotations: {summary: "Container quote in pod quote-1 is waiting: CreateContainerConfigError"}
+
+  # A crash-looping container alternates between waiting and running: the
+  # alert must not reset its timer each time the container restarts.
+  - name: a crash loop seen intermittently
+    interval: 15s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="otel-demo",pod="checkout-1",container="checkout",reason="CrashLoopBackOff"}'
+        values: '1 1 stale _ 1 1 stale 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PodContainerWaiting
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: otel-demo, pod: checkout-1, container: checkout, reason: CrashLoopBackOff}
+            exp_annotations: {summary: "Container checkout in pod checkout-1 is waiting: CrashLoopBackOff"}
+
+  - name: a deployment with missing replicas
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_status_replicas_unavailable{namespace="otel-demo",deployment="cart"}'
+        values: '1x20'
+      - series: 'kube_deployment_status_replicas_unavailable{namespace="otel-demo",deployment="ad"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DeploymentReplicasUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: otel-demo, deployment: cart}
+            exp_annotations: {summary: "Deployment cart has unavailable replicas"}
+
+  - name: a deployment scaled to zero
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="otel-demo",deployment="shipping"}'
+        values: '0x20'
+      - series: 'kube_deployment_spec_replicas{namespace="otel-demo",deployment="ad"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DeploymentScaledToZero
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: otel-demo, deployment: shipping}
+            exp_annotations: {summary: "Deployment shipping is scaled to 0 replicas"}
+
+  # payment fails 20% of its calls, cart 1%.
+  - name: a service returning errors
+    interval: 15s
+    input_series:
+      - series: 'traces_span_metrics_calls_total{service_name="payment",status_code="STATUS_CODE_ERROR"}'
+        values: '0+2x40'
+      - series: 'traces_span_metrics_calls_total{service_name="payment",status_code="STATUS_CODE_UNSET"}'
+        values: '0+8x40'
+      - series: 'traces_span_metrics_calls_total{service_name="cart",status_code="STATUS_CODE_ERROR"}'
+        values: '0+1x40'
+      - series: 'traces_span_metrics_calls_total{service_name="cart",status_code="STATUS_CODE_UNSET"}'
+        values: '0+99x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServiceHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: otel-demo, service_name: payment}
+            exp_annotations: {summary: "Service payment fails more than 5% of its calls"}
+
+  # Every product-catalog call takes between 1 s and 2 s, every ad call under 100 ms.
+  - name: a slow service
+    interval: 15s
+    input_series:
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="product-catalog",span_kind="SPAN_KIND_SERVER",le="1000"}'
+        values: '0x40'
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="product-catalog",span_kind="SPAN_KIND_SERVER",le="2000"}'
+        values: '0+10x40'
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="product-catalog",span_kind="SPAN_KIND_SERVER",le="+Inf"}'
+        values: '0+10x40'
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="ad",span_kind="SPAN_KIND_SERVER",le="100"}'
+        values: '0+10x40'
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="ad",span_kind="SPAN_KIND_SERVER",le="+Inf"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServiceHighLatencyP95
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: otel-demo, service_name: product-catalog}
+            exp_annotations: {summary: "Service product-catalog has a p95 latency above 1 s"}
+
+  - name: a consumer group falling behind
+    interval: 15s
+    input_series:
+      - series: 'kafka_consumer_group_lag{group="fraud-detection",topic="orders",partition="0"}'
+        values: '500x20'
+      - series: 'kafka_consumer_group_lag{group="accounting",topic="orders",partition="0"}'
+        values: '3x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: KafkaConsumerLag
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: otel-demo, group: fraud-detection, topic: orders}
+            exp_annotations: {summary: "Consumer group fraud-detection is falling behind on topic orders"}

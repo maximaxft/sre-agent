@@ -1,0 +1,80 @@
+# Values for the opentelemetry-demo chart, version 0.43.1.
+# Everything not listed here keeps the chart default.
+prometheus:
+  # Reload Prometheus when the alert rules change, without a restart.
+  configmapReload:
+    prometheus:
+      enabled: true
+  kube-state-metrics:
+    enabled: true
+  alertmanager:
+    enabled: true
+    config:
+      receivers:
+        - name: sre-receiver
+          webhook_configs:
+            # The receiver runs on the host machine ("make receiver").
+            - url: http://host.docker.internal:9095/alerts
+              send_resolved: true
+      route:
+        receiver: sre-receiver
+        group_by: [alertname, namespace]
+        group_wait: 10s
+        group_interval: 30s
+        repeat_interval: 1h
+  server:
+    global:
+      scrape_interval: 15s
+      scrape_timeout: 10s
+      evaluation_interval: 15s
+  serverFiles:
+    alerting_rules.yml:
+      groups:
+        - name: sre-lab
+          rules:
+            - alert: PodContainerWaiting
+              # A crash-looping container is only "waiting" between two restarts:
+              # max_over_time keeps the alert stable while it briefly runs.
+              expr: >-
+                max by (namespace, pod, container, reason) (max_over_time(
+                kube_pod_container_status_waiting_reason{namespace="otel-demo",
+                reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError"}[2m])) == 1
+              for: 1m
+              labels: {severity: critical}
+              annotations:
+                summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} is waiting: {{ $labels.reason }}"
+            - alert: DeploymentReplicasUnavailable
+              expr: max by (namespace, deployment) (kube_deployment_status_replicas_unavailable{namespace="otel-demo"}) > 0
+              for: 2m
+              labels: {severity: critical}
+              annotations:
+                summary: "Deployment {{ $labels.deployment }} has unavailable replicas"
+            - alert: DeploymentScaledToZero
+              # With 0 desired replicas, none of them counts as unavailable.
+              expr: max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="otel-demo"}) == 0
+              for: 1m
+              labels: {severity: critical}
+              annotations:
+                summary: "Deployment {{ $labels.deployment }} is scaled to 0 replicas"
+            - alert: ServiceHighErrorRate
+              expr: >-
+                sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[2m]))
+                / sum by (service_name) (rate(traces_span_metrics_calls_total[2m])) > 0.05
+              for: 2m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Service {{ $labels.service_name }} fails more than 5% of its calls"
+            - alert: ServiceHighLatencyP95
+              expr: >-
+                histogram_quantile(0.95, sum by (service_name, le) (rate(
+                traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[5m]))) > 1000
+              for: 2m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Service {{ $labels.service_name }} has a p95 latency above 1 s"
+            - alert: KafkaConsumerLag
+              expr: max by (group, topic) (kafka_consumer_group_lag) > 100
+              for: 2m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Consumer group {{ $labels.group }} is falling behind on topic {{ $labels.topic }}"
