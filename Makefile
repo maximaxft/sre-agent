@@ -16,10 +16,11 @@ export GITOPS_DIR GITOPS_REPO_URL
 
 .PHONY: venv test up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
 
-# Create the Python environment.
+# Create the Python environment and turn on the secret check before each commit.
 venv:
 	$(PYTHON) -m venv .venv
 	$(PY) -m pip install -q -e .[dev]
+	git config core.hooksPath .githooks
 
 test:
 	$(PY) -m pytest -q
