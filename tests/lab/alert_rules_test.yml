@@ -109,9 +109,9 @@ tests:
   - name: a consumer group falling behind
     interval: 15s
     input_series:
-      - series: 'kafka_consumer_group_lag{group="fraud-detection",topic="orders",partition="0"}'
+      - series: 'kafka_consumer_group_lag_ratio{group="fraud-detection",topic="orders",partition="0"}'
         values: '500x20'
-      - series: 'kafka_consumer_group_lag{group="accounting",topic="orders",partition="0"}'
+      - series: 'kafka_consumer_group_lag_ratio{group="accounting",topic="orders",partition="0"}'
         values: '3x20'
     alert_rule_test:
       - eval_time: 3m

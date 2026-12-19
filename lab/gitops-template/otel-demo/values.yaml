@@ -73,7 +73,7 @@ prometheus:
               annotations:
                 summary: "Service {{ $labels.service_name }} has a p95 latency above 1 s"
             - alert: KafkaConsumerLag
-              expr: max by (group, topic) (kafka_consumer_group_lag) > 100
+              expr: max by (group, topic) (kafka_consumer_group_lag_ratio) > 100
               for: 2m
               labels: {severity: warning, namespace: otel-demo}
               annotations:

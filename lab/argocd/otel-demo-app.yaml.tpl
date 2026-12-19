@@ -31,3 +31,5 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - RespectIgnoreDifferences=true
+      # The agent-fixtures ConfigMap is too large for a client-side apply.
+      - ServerSideApply=true
