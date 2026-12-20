@@ -3,10 +3,10 @@ nom: Fuite mémoire
 injection:
   type: flag
   flag: emailMemoryLeak
-  variant: "100x"
+  variant: "1000x"
 attendu:
   composant: email
   categorie: fuite_memoire
   cause: Le service email accumule de la mémoire jusqu'à être tué
   correctif_par_pr: false
-  alertes: [PodContainerWaiting, ServiceHighLatencyP95]
+  alertes: [ContainerOOMKilled]

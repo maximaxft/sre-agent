@@ -7,6 +7,9 @@ components:
       # Plain HTTP traffic only: the browser traffic starts several Chrome processes.
       - name: LOCUST_BROWSER_TRAFFIC_ENABLED
         value: "false"
+      # Twice the default, so that rare calls such as orders show problems sooner.
+      - name: LOCUST_USERS
+        value: "10"
   # With the default 75Mi, flagd re-reads its own binary from disk in a loop
   # and slows down every service that asks for a flag.
   flagd:
@@ -46,6 +49,12 @@ prometheus:
         group_interval: 30s
         repeat_interval: 1h
   server:
+    # The first two are the chart's own flags: this list replaces them.
+    # Without the third one, Prometheus refuses to reload and keeps the old rules.
+    extraFlags:
+      - enable-feature=exemplar-storage
+      - web.enable-otlp-receiver
+      - web.enable-lifecycle
     global:
       scrape_interval: 15s
       scrape_timeout: 10s
@@ -66,6 +75,17 @@ prometheus:
               labels: {severity: critical}
               annotations:
                 summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} is waiting: {{ $labels.reason }}"
+            - alert: ContainerOOMKilled
+              # Between two restarts, such a container is mostly "terminated",
+              # which PodContainerWaiting does not see.
+              expr: >-
+                max by (namespace, pod, container) (
+                changes(kube_pod_container_status_restarts_total{namespace="otel-demo"}[5m]) > 0
+                and on (namespace, pod, container)
+                kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1)
+              labels: {severity: critical}
+              annotations:
+                summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} was killed: out of memory"
             - alert: DeploymentReplicasUnavailable
               expr: max by (namespace, deployment) (kube_deployment_status_replicas_unavailable{namespace="otel-demo"}) > 0
               for: 2m

@@ -119,3 +119,30 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, namespace: otel-demo, group: fraud-detection, topic: orders}
             exp_annotations: {summary: "Consumer group fraud-detection is falling behind on topic orders"}
+
+  # Between two restarts, such a container is mostly "terminated", not "waiting".
+  # jaeger was killed long before: only a recent restart must alert.
+  - name: a container killed for lack of memory
+    interval: 15s
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="otel-demo",pod="checkout-1",container="checkout"}'
+        values: '0 0 0 1x20'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="otel-demo",pod="checkout-1",container="checkout",reason="OOMKilled"}'
+        values: '_ _ _ 1x20'
+      - series: 'kube_pod_container_status_restarts_total{namespace="otel-demo",pod="jaeger-1",container="jaeger"}'
+        values: '2x23'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="otel-demo",pod="jaeger-1",container="jaeger",reason="OOMKilled"}'
+        values: '1x23'
+      - series: 'kube_pod_container_status_restarts_total{namespace="otel-demo",pod="ad-1",container="ad"}'
+        values: '0 0 0 1x20'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="otel-demo",pod="ad-1",container="ad",reason="Error"}'
+        values: '_ _ _ 1x20'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ContainerOOMKilled
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: ContainerOOMKilled
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: otel-demo, pod: checkout-1, container: checkout}
+            exp_annotations: {summary: "Container checkout in pod checkout-1 was killed: out of memory"}

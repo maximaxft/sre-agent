@@ -9,4 +9,4 @@ attendu:
   categorie: limite_memoire
   cause: Limite mémoire de checkout trop basse
   correctif_par_pr: true
-  alertes: [PodContainerWaiting]
+  alertes: [ContainerOOMKilled]
