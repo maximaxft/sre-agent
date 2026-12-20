@@ -146,3 +146,21 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, namespace: otel-demo, pod: checkout-1, container: checkout}
             exp_annotations: {summary: "Container checkout in pod checkout-1 was killed: out of memory"}
+
+  # A blocked call is only measured once it ends, so latency reports it minutes late.
+  - name: requests that never end
+    interval: 15s
+    input_series:
+      - series: 'http_server_active_requests{service_name="cart",service_instance_id="a"}'
+        values: '0 0 0 0 3 3 3 3 5 5 5 5 5'
+      - series: 'http_server_active_requests{service_name="shipping",service_instance_id="b"}'
+        values: '0 1 2 0 1 0 2 1 0 1 2 0 1'
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: ServiceRequestsStuck
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: ServiceRequestsStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: otel-demo, service_name: cart}
+            exp_annotations: {summary: "Service cart has requests piling up without an answer"}

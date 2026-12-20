@@ -10,4 +10,4 @@ attendu:
   cause: Le service cart n'atteint plus son stockage et bloque une partie des commandes
   correctif_par_pr: false
   # The failing cart store blocks requests for minutes instead of failing fast.
-  alertes: [ServiceHighLatencyP95, ServiceHighErrorRate]
+  alertes: [ServiceRequestsStuck, ServiceHighLatencyP95, ServiceHighErrorRate]
