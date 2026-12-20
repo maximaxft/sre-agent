@@ -26,6 +26,14 @@ components:
   telemetry-docs:
     enabled: false
 
+opentelemetry-collector:
+  config:
+    connectors:
+      span_metrics:
+        # The default (60 s) leaves only two points in the 2-minute error rate,
+        # which then drops to 0 by chance when there are few calls.
+        metrics_flush_interval: 15s
+
 prometheus:
   # Reload Prometheus when the alert rules change, without a restart.
   configmapReload:

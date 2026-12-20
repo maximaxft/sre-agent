@@ -103,3 +103,25 @@ def test_transient_case_that_never_resolves_fails(tmp_path):
     faults = [fault("00", "ServiceHighErrorRate", transient=True)]
     _, [result], _ = run(tmp_path, faults, {"00": [(60, "firing")]})
     assert result.resolue is False and not result.ok
+
+
+def test_saved_alert_leaves_out_the_previous_fault(tmp_path):
+    """Alertmanager adds recently resolved alerts of the same group to a firing message."""
+    lab, alerts = FakeLab(tmp_path / "in", {}), tmp_path / "in"
+    alerts.mkdir()
+
+    def inject(_):
+        path = write_alert(alerts, 1, "ContainerOOMKilled", start=datetime.now(timezone.utc))
+        content = json.loads(path.read_text())
+        content["payload"]["alerts"] = [
+            {"status": "resolved", "labels": {"alertname": "ContainerOOMKilled", "pod": "checkout-1"}},
+            {"status": "firing", "labels": {"alertname": "ContainerOOMKilled", "pod": "email-1"}},
+        ]
+        path.write_text(json.dumps(content))
+
+    lab.inject = inject
+    run_all(lab, [fault("05", "ContainerOOMKilled")], alerts, tmp_path / "evals",
+            timeout_s=0.2, wait_ready=lambda: None, poll_s=0.01)
+
+    saved = json.loads((tmp_path / "evals/alerts/05.json").read_text())
+    assert [a["labels"]["pod"] for a in saved["payload"]["alerts"]] == ["email-1"]

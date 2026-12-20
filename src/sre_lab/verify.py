@@ -1,7 +1,6 @@
 """Plays every fault and measures how long its alert takes to arrive."""
 
 import json
-import shutil
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -83,8 +82,11 @@ def _verify(lab, fault: Fault, alerts_dir: Path, out_dir: Path, timeout_s: float
 
     saved = out_dir / "alerts" / f"{fault.id}.json"
     saved.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(found, saved)
     content = json.loads(found.read_text(encoding="utf-8"))
+    # Alertmanager also lists recently resolved alerts, which belong to the previous fault.
+    payload = content["payload"]
+    payload["alerts"] = [a for a in payload["alerts"] if a.get("status") != "resolved"]
+    saved.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     received = datetime.fromisoformat(content["received_at"])
     resolved = None
     if fault.attendu.rien_a_corriger:
