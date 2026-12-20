@@ -1,0 +1,44 @@
+{
+  "received_at": "2026-12-20T15:12:43.883151+00:00",
+  "payload": {
+    "receiver": "sre-receiver",
+    "status": "firing",
+    "alerts": [
+      {
+        "status": "firing",
+        "labels": {
+          "alertname": "ServiceHighLatencyP95",
+          "namespace": "otel-demo",
+          "service_name": "recommendation",
+          "severity": "warning"
+        },
+        "annotations": {
+          "summary": "Service recommendation has a p95 latency above 1 s"
+        },
+        "startsAt": "2026-12-20T15:12:33.272Z",
+        "endsAt": "0001-01-01T00:00:00Z",
+        "generatorURL": "http://prometheus-844789d869-9qsm5:9090/graph?g0.expr=histogram_quantile%280.95%2C+sum+by+%28service_name%2C+le%29+%28rate%28traces_span_metrics_duration_milliseconds_bucket%7Bspan_kind%3D%22SPAN_KIND_SERVER%22%7D%5B5m%5D%29%29%29+%3E+1000&g0.tab=1",
+        "fingerprint": "d3368b0ba765f5dd"
+      }
+    ],
+    "notification_reason": "first notification",
+    "groupLabels": {
+      "alertname": "ServiceHighLatencyP95",
+      "namespace": "otel-demo"
+    },
+    "commonLabels": {
+      "alertname": "ServiceHighLatencyP95",
+      "namespace": "otel-demo",
+      "service_name": "recommendation",
+      "severity": "warning"
+    },
+    "commonAnnotations": {
+      "summary": "Service recommendation has a p95 latency above 1 s"
+    },
+    "routeLabels": {},
+    "externalURL": "http://otel-demo-alertmanager-0:9093",
+    "version": "4",
+    "groupKey": "{}:{alertname=\"ServiceHighLatencyP95\", namespace=\"otel-demo\"}",
+    "truncatedAlerts": 0
+  }
+}

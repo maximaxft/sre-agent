@@ -1,0 +1,46 @@
+{
+  "received_at": "2026-12-20T15:36:43.872811+00:00",
+  "payload": {
+    "receiver": "sre-receiver",
+    "status": "firing",
+    "alerts": [
+      {
+        "status": "firing",
+        "labels": {
+          "alertname": "ContainerOOMKilled",
+          "container": "checkout",
+          "namespace": "otel-demo",
+          "pod": "checkout-77887585c6-lwwzs",
+          "severity": "critical"
+        },
+        "annotations": {
+          "summary": "Container checkout in pod checkout-77887585c6-lwwzs was killed: out of memory"
+        },
+        "startsAt": "2026-12-20T15:36:33.272Z",
+        "endsAt": "0001-01-01T00:00:00Z",
+        "generatorURL": "http://prometheus-844789d869-9qsm5:9090/graph?g0.expr=max+by+%28namespace%2C+pod%2C+container%29+%28changes%28kube_pod_container_status_restarts_total%7Bnamespace%3D%22otel-demo%22%7D%5B5m%5D%29+%3E+0+and+on+%28namespace%2C+pod%2C+container%29+kube_pod_container_status_last_terminated_reason%7Breason%3D%22OOMKilled%22%7D+%3D%3D+1%29&g0.tab=1",
+        "fingerprint": "134146e817822245"
+      }
+    ],
+    "notification_reason": "first notification",
+    "groupLabels": {
+      "alertname": "ContainerOOMKilled",
+      "namespace": "otel-demo"
+    },
+    "commonLabels": {
+      "alertname": "ContainerOOMKilled",
+      "container": "checkout",
+      "namespace": "otel-demo",
+      "pod": "checkout-77887585c6-lwwzs",
+      "severity": "critical"
+    },
+    "commonAnnotations": {
+      "summary": "Container checkout in pod checkout-77887585c6-lwwzs was killed: out of memory"
+    },
+    "routeLabels": {},
+    "externalURL": "http://otel-demo-alertmanager-0:9093",
+    "version": "4",
+    "groupKey": "{}:{alertname=\"ContainerOOMKilled\", namespace=\"otel-demo\"}",
+    "truncatedAlerts": 0
+  }
+}
