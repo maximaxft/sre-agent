@@ -30,12 +30,19 @@ class FakeCluster:
         self.live = flags
         self.kubectl = []
         self.real = SubprocessRunner()
+        self.fail_once = set()  # kubectl verbs that fail on their next call
 
     def run(self, args, cwd=None, stdin=None):
         if args[0] != "kubectl":
             return self.real.run(args, cwd=cwd, stdin=stdin)
         assert args[1:3] == ["--context", "kind-sre-lab"]
         self.kubectl.append(" ".join(args[3:]))
+        verb = args[5]
+        if verb in self.fail_once:
+            self.fail_once.discard(verb)
+            raise CommandError(args, 1, "connection refused")
+        if "exec" in args and stdin is None:
+            return json.dumps({"flags": self.live})
         if "replace" in args:
             self.configmap = json.loads(stdin)
         if "exec" in args:
@@ -52,7 +59,7 @@ class FakeCluster:
         return {name: flag["defaultVariant"] for name, flag in self.live.items()}
 
     def writes(self):
-        return [c for c in self.kubectl if " get " not in c]
+        return [c for c in self.kubectl if " get " not in c and not c.endswith(" cat /app/data/demo.flagd.json")]
 
 
 @pytest.fixture
@@ -238,3 +245,52 @@ def test_reset_of_a_git_fault_restarts_nothing(setup):
     lab.reset()
 
     assert not any("restart" in call for call in cluster.kubectl)
+
+
+def test_a_failed_live_write_is_repaired_by_the_next_reset(setup):
+    """The ConfigMap and flagd's live copy can disagree after a partial failure."""
+    lab, cluster, _, _ = setup
+    lab.inject(FAULTS["01"])
+    cluster.fail_once.add("exec")
+    with pytest.raises(CommandError):
+        lab.reset()
+
+    assert lab.active() == "01"
+    assert lab.reset() is True
+    assert set(cluster.live_variants().values()) == {"off"}
+    assert lab.active() is None
+
+
+def test_a_failed_live_write_is_repaired_by_a_new_inject(setup):
+    lab, cluster, _, _ = setup
+    cluster.fail_once.add("exec")
+    with pytest.raises(CommandError):
+        lab.inject(FAULTS["01"])
+    lab.reset()
+    lab.inject(FAULTS["01"])
+
+    assert cluster.live_variants()["paymentFailure"] == "50%"
+
+
+def test_reset_retries_the_restart_that_failed(setup):
+    lab, cluster, _, _ = setup
+    lab.inject(FAULTS["02"])
+    cluster.fail_once.add("rollout")
+    with pytest.raises(CommandError):
+        lab.reset()
+    cluster.kubectl.clear()
+    lab.reset()
+
+    assert "-n otel-demo rollout restart deploy/cart" in cluster.writes()
+    assert lab.active() is None
+
+
+def test_a_failed_argo_refresh_still_records_the_fault(setup, capsys):
+    """The commit is pushed, so Argo CD applies it anyway at its next poll."""
+    lab, cluster, _, remote = setup
+    cluster.fail_once.add("annotate")
+    lab.inject(FAULTS["06"])
+
+    assert git(remote, "log", "-1", "--format=%B", "main") == "chore: update values"
+    assert lab.active() == "06"
+    assert "Argo CD" in capsys.readouterr().err

@@ -24,9 +24,11 @@ def _parse(body: bytes) -> tuple[dict, str]:
     """Return the payload and its first alert name, or raise a 400."""
     try:
         payload = json.loads(body)
-        labels = payload["alerts"][0]["labels"]
-        name = str(labels.get("alertname", ""))
-    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        alerts = payload["alerts"]
+        if not all(isinstance(alert["labels"], dict) for alert in alerts):
+            raise TypeError("labels must be a mapping")
+        name = str(alerts[0]["labels"].get("alertname", ""))
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
         raise HTTPException(400, "not an Alertmanager webhook payload") from None
     return payload, re.sub(r"[^A-Za-z0-9_-]", "", name)[:64] or "unknown"
 

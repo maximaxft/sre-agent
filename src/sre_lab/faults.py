@@ -1,6 +1,7 @@
 """Breaks the lab on purpose, and repairs it."""
 
 import json
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,7 +56,7 @@ class Lab:
             self._save_state(fault)
             return
         self._set_flags({injection.flag: injection.variant})
-        self._save_state(fault)
+        self._save_state(fault, flag=True)
         if injection.type == "transient_flag":
             try:
                 self.sleep(injection.duration_s)
@@ -67,10 +68,11 @@ class Lab:
         baseline = self._git("show", f"{BASELINE_TAG}:{VALUES_FILE}")
         values_changed = self._update_values(lambda _: baseline)
         flags_changed = self._set_flags(None)
-        component = self._state().get("component")
-        if flags_changed and component:
+        state = self._state()
+        if state.get("flag") and state.get("component"):
             # Stuck requests and leaked memory outlive the flag that caused them.
-            self._restart(component)
+            # The state stays until the restart succeeds, so a new reset retries it.
+            self._restart(state["component"])
         self.state_file.unlink(missing_ok=True)
         return values_changed or flags_changed
 
@@ -97,12 +99,13 @@ class Lab:
                 self.sleep(delay)
         return self._git(*args)
 
-    def _save_state(self, fault: Fault) -> None:
+    def _save_state(self, fault: Fault, flag: bool = False) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         state = {
             "active": fault.id,
             "since": datetime.now(timezone.utc).isoformat(),
             "component": fault.attendu.composant,
+            "flag": flag,
         }
         self.state_file.write_text(json.dumps(state), encoding="utf-8")
 
@@ -124,11 +127,16 @@ class Lab:
         except Exception:
             self._git("reset", "--hard", head)
             raise
-        # Argo CD polls Git every few minutes; this makes it look now.
-        self.kubectl(
-            "annotate", "application", "otel-demo", "argocd.argoproj.io/refresh=normal", "--overwrite",
-            namespace="argocd",
-        )
+        # Argo CD polls Git every few minutes; this makes it look now. The commit
+        # is pushed either way, so a failure here must not hide the change.
+        try:
+            self.kubectl(
+                "annotate", "application", "otel-demo", "argocd.argoproj.io/refresh=normal", "--overwrite",
+                namespace="argocd",
+            )
+        except CommandError as error:
+            print(f"warning: pushed, but Argo CD could not be asked to sync now ({error}). "
+                  "It will apply the change within 3 minutes.", file=sys.stderr)
         return True
 
     def _set_flags(self, variants: dict[str, str] | None) -> bool:
@@ -136,11 +144,14 @@ class Lab:
         configmap = json.loads(self.kubectl("get", "configmap", "flagd-config", "-o", "json"))
         config = json.loads(configmap["data"][FLAGS_KEY])
         flags = config["flags"]
+        # The two copies can disagree after a partial failure: compare with both.
+        live = json.loads(self._flagd("cat", LIVE_FLAGS_FILE))["flags"]
         changed = False
         for name, variant in (variants or dict.fromkeys(flags, "off")).items():
             if variant not in flags.get(name, {}).get("variants", {}):
                 raise ValueError(f"flag {name} has no variant {variant!r}")
-            changed |= flags[name]["defaultVariant"] != variant
+            changed |= variant != flags[name]["defaultVariant"]
+            changed |= variant != live.get(name, {}).get("defaultVariant")
             flags[name]["defaultVariant"] = variant
         if not changed:
             return False
@@ -150,8 +161,10 @@ class Lab:
         # flagd copies its ConfigMap at startup, then watches the copy. Editing the
         # copy avoids a restart, which would block some orders for several seconds
         # and raise false latency alerts.
-        self.kubectl(
-            "exec", "-i", "deploy/flagd", "-c", "flagd-ui", "--",
-            "sh", "-c", f"cat > {LIVE_FLAGS_FILE}", stdin=content,
-        )
+        self._flagd("sh", "-c", f"cat > {LIVE_FLAGS_FILE}", stdin=content)
         return True
+
+    def _flagd(self, *command: str, stdin: str | None = None) -> str:
+        """Run a command next to flagd, which shares its flag file with flagd-ui."""
+        exec_args = ("exec", "-i") if stdin is not None else ("exec",)
+        return self.kubectl(*exec_args, "deploy/flagd", "-c", "flagd-ui", "--", *command, stdin=stdin)

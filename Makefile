@@ -57,9 +57,11 @@ gitops-init: check-gitops-url
 	  { git diff --cached --quiet || git commit -q -m "chore: update values"; } && \
 	  git push -u origin main && git tag -f baseline && git push -f origin baseline
 
-# Receive the alerts on port 9095.
+# Receive the alerts on port 9095. Local only by default: the alerts end up
+# in front of the agent, so nobody else on the network should be able to post them.
+RECEIVER_HOST ?= 127.0.0.1
 receiver:
-	$(PY) -m uvicorn orchestrator.receiver:app --host 0.0.0.0 --port 9095
+	$(PY) -m uvicorn orchestrator.receiver:app --host $(RECEIVER_HOST) --port 9095
 
 # Break something: make fault F=06
 fault:

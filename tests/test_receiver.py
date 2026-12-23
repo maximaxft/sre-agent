@@ -36,6 +36,9 @@ def test_valid_alert_is_saved(tmp_path):
         b'{"alerts": []}',
         b'{"alerts": ["x"]}',
         b'{"alerts": [{"labels": "x"}]}',
+        b'{"alerts": [{"labels": {"alertname": "A"}}, 5]}',
+        b'{"alerts": [{"labels": {"alertname": "A"}}, {"labels": []}]}',
+        b"[" * 200_000,
     ],
 )
 def test_invalid_body_is_rejected(tmp_path, body):
