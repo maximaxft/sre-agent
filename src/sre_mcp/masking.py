@@ -43,6 +43,16 @@ class Masker:
             value = self._words.sub(MASK, value)
         return value
 
+    def deep(self, node: Any) -> Any:
+        """Mask every string of a JSON-like structure, keys included."""
+        if isinstance(node, str):
+            return self.text(node)
+        if isinstance(node, dict):
+            return {self.deep(k) if isinstance(k, str) else k: self.deep(v) for k, v in node.items()}
+        if isinstance(node, (list, tuple)):
+            return [self.deep(item) for item in node]
+        return node
+
     def is_hidden(self, *values: str) -> bool:
         return any(name in (v or "").lower() for v in values for name in self.hidden_names)
 

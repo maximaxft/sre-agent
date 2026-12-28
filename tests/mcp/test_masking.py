@@ -77,3 +77,8 @@ def test_finish_without_lists_still_fits():
 
 def test_clamp_bounds_requests():
     assert clamp(10_000, 1, 200) == 200 and clamp(-3, 1, 200) == 1
+
+
+def test_deep_masks_every_string_key_and_value():
+    out = m.deep({"wait-for-flagd": ["paymentFailure", {"k": "Bearer abc"}], "n": 3})
+    assert "flagd" not in json.dumps(out).lower() and "abc" not in json.dumps(out) and out["n"] == 3
