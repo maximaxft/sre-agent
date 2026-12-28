@@ -1,0 +1,39 @@
+# sre-agent configuration. Secrets never go here: each one is read from the
+# environment variable this file names (or from a .env file, ignored by Git).
+
+cluster:
+  kubeconfig_env: KUBECONFIG     # variable holding the path of a read-only kubeconfig
+  namespaces: [otel-demo]               # namespaces the agent may read
+
+agent:
+  model: "anthropic:claude-sonnet-5-5"   # chosen because no API key found: set ANTHROPIC_API_KEY (or another provider's key) and run init again
+  # Other providers: openai (OPENAI_API_KEY), google_genai (GOOGLE_API_KEY), ollama (no key). Install one with pip install sre-agent[<extra>].
+  max_turns: 30                         # model round trips per investigation
+  max_tokens: 400000                    # input + output tokens per investigation
+  max_budget_usd: 1.0                   # applied only when pricing is known
+  pricing:                          # dollars per million tokens, read on 2026-12-28
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+  dedup_minutes: 60                     # same alert group within this delay: no new investigation
+  data_dir: data                        # where alerts and investigations are stored
+
+gitops:
+  repo: <owner>/sre-lab-gitops           # owner/name of the GitOps repository
+  branch: main                          # branch Argo CD deploys
+  allowed_paths: ["otel-demo/**"]       # files a fix may touch
+  token_env: ""                         # variable holding a read-only GitHub token (optional)
+
+masking:
+  hidden_names: []                 # objects whose name contains one of these are never shown
+  hidden_terms: []
+  hidden_attribute_prefixes: []   # span attributes dropped before the agent sees them
+
+diagnosis:
+  extra_categories: []                  # cause categories added to the built-in list
+
+memory:
+  enabled: false                        # memory of past incidents (later stage)
+
+testing:
+  enabled: true                         # before/after test of a fix (later stage)
+  target: ""                            # "", "preprod" or "ephemeral"

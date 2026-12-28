@@ -13,17 +13,24 @@ ARGOCD_VERSION := v3.6.7
 GITOPS_DIR ?= ../sre-lab-gitops
 KUBECTL := kubectl --context kind-sre-lab
 export GITOPS_DIR GITOPS_REPO_URL
+comma := ,
+# owner/name of the GitOps repository, taken from its URL.
+GITOPS_REPO = $(patsubst %.git,%,$(subst https://github.com/,,$(GITOPS_REPO_URL)))
 
-.PHONY: venv test up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
+.PHONY: venv test test-live agent-config agent-access run investigate check up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
 
 # Create the Python environment and turn on the secret check before each commit.
 venv:
 	$(PYTHON) -m venv .venv
-	$(PY) -m pip install -q -e .[dev]
+	$(PY) -m pip install -q -e .[dev$(if $(EXTRAS),$(comma)$(EXTRAS))]
 	git config core.hooksPath .githooks
 
 test:
 	$(PY) -m pytest -q
+
+# Tests that need the running lab (make up, make agent-access, make agent-config).
+test-live:
+	$(PY) -m pytest -q -m live
 
 # Create the cluster and Argo CD, then the demo if GITOPS_REPO_URL is set.
 up:
@@ -75,3 +82,28 @@ reset:
 verify-faults:
 	@curl -fsS -o /dev/null http://localhost:9095/healthz || { echo "Start the receiver first: make receiver"; exit 1; }
 	$(PY) -m sre_lab verify $(if $(ONLY),--only $(ONLY))
+
+# Write sre-agent.yaml for the lab; the model provider follows the API key that is set.
+agent-config: check-gitops-url
+	$(PY) -m sre_agent init --lab --repo $(GITOPS_REPO) $(if $(FORCE),--force)
+
+# Read-only account of the agent, and its kubeconfig in data/ (ignored by Git).
+agent-access:
+	$(KUBECTL) apply -f lab/rbac/reader.yaml
+	$(PY) -m sre_lab reader-kubeconfig
+
+# The agent reads the cluster through the read-only kubeconfig of make agent-access.
+READER_ENV = SRE_READER_KUBECONFIG="$${SRE_READER_KUBECONFIG:-data/sre-reader.kubeconfig}"
+
+# Receive the alerts on port 9095 and investigate them, one at a time.
+run:
+	$(READER_ENV) $(PY) -m sre_agent run
+
+# Investigate one saved alert: make investigate A=data/alerts/<file>.json
+investigate:
+	@test -n "$(A)" || { echo "usage: make investigate A=data/alerts/<file>.json"; exit 1; }
+	$(READER_ENV) $(PY) -m sre_agent investigate "$(A)"
+
+# Check the model, the cluster access and the GitOps repository.
+check:
+	$(READER_ENV) $(PY) -m sre_agent config check

@@ -1,0 +1,49 @@
+{
+  "statut": "panne",
+  "cause": "Le commit a6c78e4 a ajouté une limite mémoire de 10Mi (requête = limite) pour checkout dans otel-demo/values.yaml. L'ancien pod consommait environ 20 à 30 MiB en régime normal, donc le nouveau pod est tué en OOMKilled (code 137) en boucle et passe en BackOff. GOMEMLIMIT vaut 16MiB, au-dessus de la limite. Le correctif est de relever la limite (par exemple 64Mi ou plus) ou de supprimer ce bloc dans les valeurs du chart.",
+  "composant": "checkout",
+  "categorie": "limite_memoire",
+  "preuves": [
+    {
+      "outil": "get_resources",
+      "appel": "get_resources pods otel-demo checkout-77887585c6-shhjc",
+      "extrait": "\"dernier_arret\":{\"raison\":\"OOMKilled\",\"code\":137"
+    },
+    {
+      "outil": "get_resources",
+      "appel": "get_resources pods otel-demo checkout-77887585c6-shhjc",
+      "extrait": "\"limites\":{\"memory\":\"10Mi\"},\"demandes\":{\"memory\":\"10Mi\"}"
+    },
+    {
+      "outil": "get_recent_changes",
+      "appel": "get_recent_changes hours=24",
+      "extrait": "+  checkout:\\n+    resources:\\n+      limits:\\n+        memory: 10Mi"
+    },
+    {
+      "outil": "get_events",
+      "appel": "get_events otel-demo checkout 60min",
+      "extrait": "Back-off restarting failed container checkout in pod checkout-77887585c6-shhjc_otel-demo"
+    }
+  ],
+  "confiance": "haute",
+  "correctif": {
+    "description": "Relever la limite mémoire de checkout à une valeur adaptée à sa consommation (environ 20 à 30 MiB), par exemple 64Mi, ou retirer l'override à 10Mi.",
+    "fichier": "otel-demo/values.yaml",
+    "changement": "components.checkout.resources.limits.memory: 10Mi -> 64Mi"
+  },
+  "incidents_similaires": [],
+  "statut_enquete": "ok",
+  "modele": "anthropic:claude-sonnet-5-5",
+  "jetons": 24597,
+  "jetons_estimes": false,
+  "cout_usd": 0.05917,
+  "tours": 3,
+  "duree_ms": 12890,
+  "appels_refuses": [],
+  "preuves_verifiees": [
+    true,
+    true,
+    true,
+    true
+  ]
+}

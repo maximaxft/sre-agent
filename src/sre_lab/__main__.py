@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sre_lab.catalog import load_faults
 from sre_lab.faults import Lab
+from sre_lab.reader import write_reader_kubeconfig
 from sre_lab.runner import SubprocessRunner
 from sre_lab.verify import run_all
 
@@ -21,7 +22,37 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("fault").add_argument("id")
     commands.add_parser("reset")
     commands.add_parser("verify").add_argument("--only", metavar="ID")
+    commands.add_parser("reader-kubeconfig")
+    scoring = commands.add_parser("score", help="compare an investigation folder with the real cause")
+    scoring.add_argument("id")
+    scoring.add_argument("folder")
     args = parser.parse_args(argv)
+
+    if args.command == "score":
+        import json
+
+        import yaml
+
+        from sre_lab.score import score
+
+        fault_file = EVALS / "faults" / f"{args.id}.yaml"
+        if not fault_file.is_file():
+            print(f"error: unknown fault {args.id!r}", file=sys.stderr)
+            return 1
+        fault = yaml.safe_load(fault_file.read_text(encoding="utf-8"))
+        diagnosis = json.loads((Path(args.folder) / "diagnosis.json").read_text(encoding="utf-8"))
+        print(json.dumps(score(diagnosis, fault), ensure_ascii=False))
+        return 0
+
+    if args.command == "reader-kubeconfig":
+        target = Path("data/sre-reader.kubeconfig")
+        try:
+            write_reader_kubeconfig(SubprocessRunner(), target)
+        except (RuntimeError, OSError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        print(f"Wrote {target.as_posix()}: export SRE_READER_KUBECONFIG={target.as_posix()}")
+        return 0
 
     gitops_dir = Path(os.environ.get("GITOPS_DIR", "../sre-lab-gitops"))
     lab = Lab(SubprocessRunner(), gitops_dir, Path("data/lab-state.json"))
