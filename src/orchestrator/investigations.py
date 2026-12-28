@@ -35,9 +35,10 @@ def _firing(payload: dict) -> bool:
 
 
 def result_record(result: InvestigationResult, model: str) -> dict:
-    record = result.diagnosis.model_dump() if result.diagnosis else {}
+    """The diagnosis keeps its own statut (panne / rien_a_corriger); the run's is statut_enquete."""
+    record = result.diagnosis.model_dump() if result.diagnosis else {"statut": result.statut}
     record.update(
-        statut=result.statut, modele=model, jetons=result.tokens, jetons_estimes=result.tokens_estimated,
+        statut_enquete=result.statut, modele=model, jetons=result.tokens, jetons_estimes=result.tokens_estimated,
         cout_usd=result.cost_usd, tours=result.turns, duree_ms=result.duration_ms,
         appels_refuses=result.refused, preuves_verifiees=result.evidence,
     )

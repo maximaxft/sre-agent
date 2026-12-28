@@ -23,7 +23,26 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("reset")
     commands.add_parser("verify").add_argument("--only", metavar="ID")
     commands.add_parser("reader-kubeconfig")
+    scoring = commands.add_parser("score", help="compare an investigation folder with the real cause")
+    scoring.add_argument("id")
+    scoring.add_argument("folder")
     args = parser.parse_args(argv)
+
+    if args.command == "score":
+        import json
+
+        import yaml
+
+        from sre_lab.score import score
+
+        fault_file = EVALS / "faults" / f"{args.id}.yaml"
+        if not fault_file.is_file():
+            print(f"error: unknown fault {args.id!r}", file=sys.stderr)
+            return 1
+        fault = yaml.safe_load(fault_file.read_text(encoding="utf-8"))
+        diagnosis = json.loads((Path(args.folder) / "diagnosis.json").read_text(encoding="utf-8"))
+        print(json.dumps(score(diagnosis, fault), ensure_ascii=False))
+        return 0
 
     if args.command == "reader-kubeconfig":
         target = Path("data/sre-reader.kubeconfig")

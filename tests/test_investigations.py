@@ -103,7 +103,7 @@ def test_a_crashing_investigation_does_not_stop_the_queue(tmp_path):
     inv.submit(payload("g2"))
     drain(inv)
     folders = sorted((tmp_path / "data" / "investigations").iterdir())
-    statuses = sorted(json.loads((f / "diagnosis.json").read_text(encoding="utf-8"))["statut"] for f in folders)
+    statuses = sorted(json.loads((f / "diagnosis.json").read_text(encoding="utf-8"))["statut_enquete"] for f in folders)
     assert statuses == ["echec", "ok"]
 
 
@@ -114,7 +114,8 @@ def test_saved_folder_has_alert_diagnosis_and_calls(tmp_path):
     assert folder.name == "20261228T100000Z-PodsNotReady"
     assert json.loads((folder / "alert.json").read_text(encoding="utf-8")) == payload()
     d = json.loads((folder / "diagnosis.json").read_text(encoding="utf-8"))
-    assert d["composant"] == "checkout" and d["statut"] == "ok" and d["modele"] == cfg.agent.model
+    assert d["composant"] == "checkout" and d["statut"] == "panne" and d["statut_enquete"] == "ok"
+    assert d["modele"] == cfg.agent.model
     assert d["jetons"] == 1200 and d["cout_usd"] == 0.01 and d["tours"] == 3 and d["duree_ms"] == 900
     assert d["appels_refuses"] == [] and d["preuves_verifiees"] == [True]
     [line] = (folder / "calls.jsonl").read_text(encoding="utf-8").splitlines()
@@ -133,4 +134,4 @@ def test_invalid_result_keeps_the_raw_answer(tmp_path):
     inv, _, _ = make(tmp_path)
     folder = inv.save("id-X", payload(), InvestigationResult("invalide", raw={"statut": "?"}, error="diagnostic invalide"))
     d = json.loads((folder / "diagnosis.json").read_text(encoding="utf-8"))
-    assert d["statut"] == "invalide" and d["brut"] == {"statut": "?"} and d["erreur"] == "diagnostic invalide"
+    assert d["statut"] == d["statut_enquete"] == "invalide" and d["brut"] == {"statut": "?"} and d["erreur"] == "diagnostic invalide"
