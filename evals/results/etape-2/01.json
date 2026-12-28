@@ -1,0 +1,33 @@
+{
+  "statut": "panne",
+  "cause": "Payment rejette des paiements avec l'erreur applicative « Invalid token » pour les utilisateurs gold. Checkout propage seulement l'erreur. Les pods sont sains, sans OOM, et aucun commit récent ne touche payment. Les incidents du dépôt (shipping à 0 réplica, image recommendation, limite checkout) ont été annulés avant l'alerte. L'origine est probablement un défaut injecté ou un feature flag hors Git, non vérifié ici : pas de correctif Git.",
+  "composant": "payment",
+  "categorie": "erreur_applicative",
+  "preuves": [
+    {
+      "outil": "search_logs",
+      "appel": "search_logs(service=payment, minutes=30, limit=8)",
+      "extrait": "Payment request failed. Invalid token. demo.user_context.loyalty_level=gold"
+    },
+    {
+      "outil": "search_logs",
+      "appel": "search_logs(service=checkout, minutes=30, limit=15)",
+      "extrait": "failed to charge card: could not charge the card: rpc error: code = Unknown desc = Payment request failed. Invalid token. demo.user_context.loyalty_level=gold"
+    }
+  ],
+  "confiance": "moyenne",
+  "correctif": null,
+  "incidents_similaires": [],
+  "statut_enquete": "ok",
+  "modele": "anthropic:claude-sonnet-5-5",
+  "jetons": 124933,
+  "jetons_estimes": false,
+  "cout_usd": 0.268922,
+  "tours": 6,
+  "duree_ms": 30984,
+  "appels_refuses": [],
+  "preuves_verifiees": [
+    true,
+    true
+  ]
+}

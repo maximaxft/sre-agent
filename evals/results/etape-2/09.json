@@ -1,0 +1,43 @@
+{
+  "statut": "panne",
+  "cause": "Le commit 3b68420 (\"chore: update values\") a ajouté `shipping: replicas: '0'` dans otel-demo/values.yaml. Le deployment shipping a donc été réduit de 1 à 0 réplica, et le service est arrêté. C'est un changement de configuration voulu ou accidentel dans Git, pas un crash. Pour corriger, il faut remettre les réplicas à 1 (ou retirer la clé) dans values.yaml.",
+  "composant": "shipping",
+  "categorie": "replicas",
+  "preuves": [
+    {
+      "outil": "get_recent_changes",
+      "appel": "get_recent_changes(hours=24, limit=10)",
+      "extrait": "+  shipping:\n+    replicas: '0'"
+    },
+    {
+      "outil": "get_events",
+      "appel": "get_events(namespace=otel-demo, object_name=shipping, minutes=120)",
+      "extrait": "Scaled down replica set shipping-6fc5b5ff4d from 1 to 0"
+    },
+    {
+      "outil": "get_resources",
+      "appel": "get_resources(kind=deployments, namespace=otel-demo, name=shipping)",
+      "extrait": "\"replicas\":{\"voulus\":0,\"prets\":0,\"a_jour\":0,\"disponibles\":0}"
+    }
+  ],
+  "confiance": "haute",
+  "correctif": {
+    "description": "Remettre le nombre de réplicas de shipping à 1 (ou supprimer le bloc shipping.replicas) dans les valeurs du chart.",
+    "fichier": "otel-demo/values.yaml",
+    "changement": "shipping:\n  replicas: 1"
+  },
+  "incidents_similaires": [],
+  "statut_enquete": "ok",
+  "modele": "anthropic:claude-sonnet-5-5",
+  "jetons": 9938,
+  "jetons_estimes": false,
+  "cout_usd": 0.027476,
+  "tours": 2,
+  "duree_ms": 11125,
+  "appels_refuses": [],
+  "preuves_verifiees": [
+    true,
+    true,
+    true
+  ]
+}

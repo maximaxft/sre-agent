@@ -1,0 +1,43 @@
+{
+  "statut": "panne",
+  "cause": "Le commit b91ed72 a ajouté dans otel-demo/values.yaml un imageOverride avec le tag inexistant 0.0.0-does-not-exist pour recommendation. Le nouveau pod ne peut pas tirer l'image (ErrImagePull, puis ImagePullBackOff). Le déploiement est bloqué. L'ancien pod, avec la version précédente, semble toujours prêt et servir (le déploiement indique 1 réplica disponible), donc il n'y a pas de coupure. Pour corriger, retirer l'override ou mettre un tag valide dans Git.",
+  "composant": "recommendation",
+  "categorie": "image_introuvable",
+  "preuves": [
+    {
+      "outil": "get_events",
+      "appel": "get_events(namespace=otel-demo, object_name=recommendation, minutes=60)",
+      "extrait": "Failed to pull image \"ghcr.io/open-telemetry/demo:0.0.0-does-not-exist\": rpc error: code = NotFound"
+    },
+    {
+      "outil": "get_recent_changes",
+      "appel": "get_recent_changes(hours=24, limit=5)",
+      "extrait": "+  recommendation:\n+    imageOverride:\n+      tag: 0.0.0-does-not-exist"
+    },
+    {
+      "outil": "get_resources",
+      "appel": "get_resources(kind=deployments, namespace=otel-demo, name=recommendation)",
+      "extrait": "\"replicas\":{\"voulus\":1,\"prets\":1,\"a_jour\":1,\"disponibles\":1}"
+    }
+  ],
+  "confiance": "haute",
+  "correctif": {
+    "description": "Supprimer l'override d'image invalide pour recommendation, ou le remplacer par un tag existant.",
+    "fichier": "otel-demo/values.yaml",
+    "changement": "Supprimer le bloc components.recommendation.imageOverride.tag: 0.0.0-does-not-exist (ou y mettre un tag valide)."
+  },
+  "incidents_similaires": [],
+  "statut_enquete": "ok",
+  "modele": "anthropic:claude-sonnet-5-5",
+  "jetons": 19368,
+  "jetons_estimes": false,
+  "cout_usd": 0.048352,
+  "tours": 3,
+  "duree_ms": 13750,
+  "appels_refuses": [],
+  "preuves_verifiees": [
+    true,
+    true,
+    true
+  ]
+}

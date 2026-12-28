@@ -1,0 +1,45 @@
+{
+  "statut": "rien_a_corriger",
+  "cause": "Fausse alerte. Les seules erreurs de payment sont les spans du flux gRPC longue durée EventStream (port 8013), coupé par une deadline client de 600 s toutes les 10 minutes. La connexion s'établit (LB pick 0.001s). Ce sont les seuls spans de payment, donc le ratio d'erreur vaut 1 sans trafic de paiement réel. Le déploiement est sain et aucun commit récent. Piste : exclure ces spans de flux de la règle d'alerte. Réserve : checkout n'a ni traces ni logs, donc aucun vrai paiement vérifié.",
+  "composant": "payment",
+  "categorie": "autre",
+  "preuves": [
+    {
+      "outil": "get_traces",
+      "appel": "get_traces(service=payment, minutes=30, errors_only=true, limit=5)",
+      "extrait": "4 DEADLINE_EXCEEDED: Deadline exceeded after 600.000s,LB pick: 0.001s,remote_addr=10.96.157.105:8013"
+    },
+    {
+      "outil": "query_metrics",
+      "appel": "query_metrics(ratio erreurs/total payment, 120 min)",
+      "extrait": "[1798460357,\"1\"],[1798460477,\"1\"],[1798460597,\"NaN\"]"
+    },
+    {
+      "outil": "get_resources",
+      "appel": "get_resources(kind=deployments, namespace=otel-demo)",
+      "extrait": "\"nom\":\"payment\",\"replicas\":{\"voulus\":1,\"prets\":1,\"a_jour\":1,\"disponibles\":1}"
+    },
+    {
+      "outil": "get_recent_changes",
+      "appel": "get_recent_changes(hours=24, limit=5)",
+      "extrait": "\"total\":0,\"commits\":[]"
+    }
+  ],
+  "confiance": "moyenne",
+  "correctif": null,
+  "incidents_similaires": [],
+  "statut_enquete": "ok",
+  "modele": "anthropic:claude-sonnet-5-5",
+  "jetons": 172000,
+  "jetons_estimes": false,
+  "cout_usd": 0.376248,
+  "tours": 9,
+  "duree_ms": 42030,
+  "appels_refuses": [],
+  "preuves_verifiees": [
+    true,
+    true,
+    true,
+    true
+  ]
+}
