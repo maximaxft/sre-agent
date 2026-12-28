@@ -1,0 +1,139 @@
+# Values for the opentelemetry-demo chart, version 0.43.1.
+# Everything not listed here keeps the chart default.
+# Lighter than the default, to fit on a 16 GB machine.
+components:
+  load-generator:
+    envOverrides:
+      # Plain HTTP traffic only: the browser traffic starts several Chrome processes.
+      - name: LOCUST_BROWSER_TRAFFIC_ENABLED
+        value: "false"
+      # Twice the default, so that rare calls such as orders show problems sooner.
+      - name: LOCUST_USERS
+        value: "10"
+  # With the default 75Mi, flagd re-reads its own binary from disk in a loop
+  # and slows down every service that asks for a flag.
+  flagd:
+    resources:
+      limits:
+        memory: 300Mi
+  # AI assistant and documentation services, unrelated to the faults.
+  agent:
+    enabled: false
+  chatbot:
+    enabled: false
+  mcp:
+    enabled: false
+  telemetry-docs:
+    enabled: false
+
+opentelemetry-collector:
+  config:
+    connectors:
+      span_metrics:
+        # The default (60 s) leaves only two points in the 2-minute error rate,
+        # which then drops to 0 by chance when there are few calls.
+        metrics_flush_interval: 15s
+
+prometheus:
+  # Reload Prometheus when the alert rules change, without a restart.
+  configmapReload:
+    prometheus:
+      enabled: true
+  kube-state-metrics:
+    enabled: true
+  alertmanager:
+    enabled: true
+    config:
+      receivers:
+        - name: sre-receiver
+          webhook_configs:
+            # The receiver runs on the host machine ("make receiver").
+            - url: http://host.docker.internal:9095/alerts
+              send_resolved: true
+      route:
+        receiver: sre-receiver
+        group_by: [alertname, namespace]
+        group_wait: 10s
+        group_interval: 30s
+        repeat_interval: 1h
+  server:
+    # The first two are the chart's own flags: this list replaces them.
+    # Without the third one, Prometheus refuses to reload and keeps the old rules.
+    extraFlags:
+      - enable-feature=exemplar-storage
+      - web.enable-otlp-receiver
+      - web.enable-lifecycle
+    global:
+      scrape_interval: 15s
+      scrape_timeout: 10s
+      evaluation_interval: 15s
+  serverFiles:
+    alerting_rules.yml:
+      groups:
+        - name: sre-lab
+          rules:
+            - alert: PodContainerWaiting
+              # A crash-looping container is only "waiting" between two restarts:
+              # max_over_time keeps the alert stable while it briefly runs.
+              expr: >-
+                max by (namespace, pod, container, reason) (max_over_time(
+                kube_pod_container_status_waiting_reason{namespace="otel-demo",
+                reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError"}[2m])) == 1
+              for: 1m
+              labels: {severity: critical}
+              annotations:
+                summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} is waiting: {{ $labels.reason }}"
+            - alert: ContainerOOMKilled
+              # Between two restarts, such a container is mostly "terminated",
+              # which PodContainerWaiting does not see.
+              expr: >-
+                max by (namespace, pod, container) (
+                changes(kube_pod_container_status_restarts_total{namespace="otel-demo"}[5m]) > 0
+                and on (namespace, pod, container)
+                kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1)
+              labels: {severity: critical}
+              annotations:
+                summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} was killed: out of memory"
+            - alert: DeploymentReplicasUnavailable
+              expr: max by (namespace, deployment) (kube_deployment_status_replicas_unavailable{namespace="otel-demo"}) > 0
+              for: 2m
+              labels: {severity: critical}
+              annotations:
+                summary: "Deployment {{ $labels.deployment }} has unavailable replicas"
+            - alert: DeploymentScaledToZero
+              # With 0 desired replicas, none of them counts as unavailable.
+              expr: max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="otel-demo"}) == 0
+              for: 1m
+              labels: {severity: critical}
+              annotations:
+                summary: "Deployment {{ $labels.deployment }} is scaled to 0 replicas"
+            - alert: ServiceHighErrorRate
+              expr: >-
+                sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[2m]))
+                / sum by (service_name) (rate(traces_span_metrics_calls_total[2m])) > 0.05
+              for: 2m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Service {{ $labels.service_name }} fails more than 5% of its calls"
+            - alert: ServiceHighLatencyP95
+              expr: >-
+                histogram_quantile(0.95, sum by (service_name, le) (rate(
+                traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[5m]))) > 1000
+              for: 1m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Service {{ $labels.service_name }} has a p95 latency above 1 s"
+            - alert: ServiceRequestsStuck
+              # Latency only counts finished calls: this one sees them while they are blocked.
+              # With the lab's traffic, a healthy service has 0 or 1 request in progress.
+              expr: sum by (service_name) (http_server_active_requests) > 2
+              for: 1m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Service {{ $labels.service_name }} has requests piling up without an answer"
+            - alert: KafkaConsumerLag
+              expr: max by (group, topic) (kafka_consumer_group_lag_ratio) > 100
+              for: 2m
+              labels: {severity: warning, namespace: otel-demo}
+              annotations:
+                summary: "Consumer group {{ $labels.group }} is falling behind on topic {{ $labels.topic }}"

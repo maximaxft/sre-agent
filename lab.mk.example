@@ -1,0 +1,2 @@
+# Copy to lab.mk (git-ignored) and set your own GitOps repository.
+GITOPS_REPO_URL := https://github.com/<you>/sre-lab-gitops.git

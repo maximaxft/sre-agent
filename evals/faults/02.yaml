@@ -1,0 +1,13 @@
+id: "02"
+nom: Panier en échec
+injection:
+  type: flag
+  flag: cartFailure
+  variant: "50%"
+attendu:
+  composant: cart
+  categorie: erreur_applicative
+  cause: Le service cart n'atteint plus son stockage et bloque une partie des commandes
+  correctif_par_pr: false
+  # The failing cart store blocks requests for minutes instead of failing fast.
+  alertes: [ServiceRequestsStuck, ServiceHighLatencyP95, ServiceHighErrorRate]

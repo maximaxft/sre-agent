@@ -1,0 +1,13 @@
+id: "09"
+nom: Service sans pod
+injection:
+  type: gitops_value
+  path: components.shipping.replicas
+  # Quoted on purpose: the chart ignores an integer 0.
+  value: "0"
+attendu:
+  composant: shipping
+  categorie: replicas
+  cause: Le déploiement shipping est réglé à 0 réplica
+  correctif_par_pr: true
+  alertes: [DeploymentScaledToZero]

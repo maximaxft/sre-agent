@@ -1,0 +1,44 @@
+{
+  "received_at": "2026-12-20T15:48:28.871741+00:00",
+  "payload": {
+    "receiver": "sre-receiver",
+    "status": "firing",
+    "alerts": [
+      {
+        "status": "firing",
+        "labels": {
+          "alertname": "DeploymentScaledToZero",
+          "deployment": "shipping",
+          "namespace": "otel-demo",
+          "severity": "critical"
+        },
+        "annotations": {
+          "summary": "Deployment shipping is scaled to 0 replicas"
+        },
+        "startsAt": "2026-12-20T15:48:18.272Z",
+        "endsAt": "0001-01-01T00:00:00Z",
+        "generatorURL": "http://prometheus-844789d869-9qsm5:9090/graph?g0.expr=max+by+%28namespace%2C+deployment%29+%28kube_deployment_spec_replicas%7Bnamespace%3D%22otel-demo%22%7D%29+%3D%3D+0&g0.tab=1",
+        "fingerprint": "ea524676265e170c"
+      }
+    ],
+    "notification_reason": "first notification",
+    "groupLabels": {
+      "alertname": "DeploymentScaledToZero",
+      "namespace": "otel-demo"
+    },
+    "commonLabels": {
+      "alertname": "DeploymentScaledToZero",
+      "deployment": "shipping",
+      "namespace": "otel-demo",
+      "severity": "critical"
+    },
+    "commonAnnotations": {
+      "summary": "Deployment shipping is scaled to 0 replicas"
+    },
+    "routeLabels": {},
+    "externalURL": "http://otel-demo-alertmanager-0:9093",
+    "version": "4",
+    "groupKey": "{}:{alertname=\"DeploymentScaledToZero\", namespace=\"otel-demo\"}",
+    "truncatedAlerts": 0
+  }
+}

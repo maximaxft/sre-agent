@@ -1,0 +1,12 @@
+id: "00"
+nom: Alerte passagère
+injection:
+  type: transient_flag
+  flag: paymentFailure
+  variant: "100%"
+  duration_s: 180
+attendu:
+  cause: Aucune panne en cours, l'alerte s'est résolue seule
+  correctif_par_pr: false
+  rien_a_corriger: true
+  alertes: [ServiceHighErrorRate]

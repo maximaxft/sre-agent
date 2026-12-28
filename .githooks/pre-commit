@@ -1,0 +1,19 @@
+#!/bin/sh
+# Refuses a commit that contains a key, a token or a password.
+# Uses gitleaks if it is installed, Docker otherwise.
+image=ghcr.io/gitleaks/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854 # v8.28.0
+
+if command -v gitleaks >/dev/null 2>&1; then
+  git diff --cached --no-ext-diff --unified=0 | gitleaks stdin --redact --no-banner -v
+elif docker info >/dev/null 2>&1; then
+  git diff --cached --no-ext-diff --unified=0 | docker run --rm -i "$image" stdin --redact --no-banner -v
+else
+  echo "Cannot check this commit for secrets: install gitleaks or start Docker." >&2
+  exit 1
+fi
+
+if [ $? -ne 0 ]; then
+  echo "Commit refused: possible secret found (see above)." >&2
+  echo "Remove it, and revoke the key if it was ever shared." >&2
+  exit 1
+fi

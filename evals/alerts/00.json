@@ -1,0 +1,44 @@
+{
+  "received_at": "2026-12-20T14:54:32.018493+00:00",
+  "payload": {
+    "receiver": "sre-receiver",
+    "status": "firing",
+    "alerts": [
+      {
+        "status": "firing",
+        "labels": {
+          "alertname": "ServiceHighErrorRate",
+          "namespace": "otel-demo",
+          "service_name": "payment",
+          "severity": "warning"
+        },
+        "annotations": {
+          "summary": "Service payment fails more than 5% of its calls"
+        },
+        "startsAt": "2026-12-20T14:54:18.272Z",
+        "endsAt": "0001-01-01T00:00:00Z",
+        "generatorURL": "http://prometheus-844789d869-9qsm5:9090/graph?g0.expr=sum+by+%28service_name%29+%28rate%28traces_span_metrics_calls_total%7Bstatus_code%3D%22STATUS_CODE_ERROR%22%7D%5B2m%5D%29%29+%2F+sum+by+%28service_name%29+%28rate%28traces_span_metrics_calls_total%5B2m%5D%29%29+%3E+0.05&g0.tab=1",
+        "fingerprint": "38aa997b2ad2c0f8"
+      }
+    ],
+    "notification_reason": "first notification",
+    "groupLabels": {
+      "alertname": "ServiceHighErrorRate",
+      "namespace": "otel-demo"
+    },
+    "commonLabels": {
+      "alertname": "ServiceHighErrorRate",
+      "namespace": "otel-demo",
+      "service_name": "payment",
+      "severity": "warning"
+    },
+    "commonAnnotations": {
+      "summary": "Service payment fails more than 5% of its calls"
+    },
+    "routeLabels": {},
+    "externalURL": "http://otel-demo-alertmanager-0:9093",
+    "version": "4",
+    "groupKey": "{}:{alertname=\"ServiceHighErrorRate\", namespace=\"otel-demo\"}",
+    "truncatedAlerts": 0
+  }
+}

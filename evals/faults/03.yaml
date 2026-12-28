@@ -1,0 +1,12 @@
+id: "03"
+nom: Catalogue lent
+injection:
+  type: flag
+  flag: productCatalogLockContention
+  variant: "on"
+attendu:
+  composant: product-catalog
+  categorie: contention
+  cause: Verrous dans astronomy-db qui ralentissent product-catalog
+  correctif_par_pr: false
+  alertes: [ServiceHighLatencyP95]

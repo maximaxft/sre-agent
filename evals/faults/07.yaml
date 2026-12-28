@@ -1,0 +1,12 @@
+id: "07"
+nom: Image introuvable
+injection:
+  type: gitops_value
+  path: components.recommendation.imageOverride.tag
+  value: 0.0.0-does-not-exist
+attendu:
+  composant: recommendation
+  categorie: image_introuvable
+  cause: Tag d'image inexistant ; déploiement bloqué, les anciens pods servent toujours
+  correctif_par_pr: true
+  alertes: [PodContainerWaiting]

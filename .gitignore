@@ -5,3 +5,12 @@ memory/
 *.egg-info/
 .pytest_cache/
 .superpowers/
+/lab.mk
+
+# Secrets never go into the repository.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*kubeconfig*

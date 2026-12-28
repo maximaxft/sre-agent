@@ -1,0 +1,48 @@
+{
+  "received_at": "2026-12-20T15:38:43.872494+00:00",
+  "payload": {
+    "receiver": "sre-receiver",
+    "status": "firing",
+    "alerts": [
+      {
+        "status": "firing",
+        "labels": {
+          "alertname": "PodContainerWaiting",
+          "container": "recommendation",
+          "namespace": "otel-demo",
+          "pod": "recommendation-55894b4595-f64tm",
+          "reason": "ErrImagePull",
+          "severity": "critical"
+        },
+        "annotations": {
+          "summary": "Container recommendation in pod recommendation-55894b4595-f64tm is waiting: ErrImagePull"
+        },
+        "startsAt": "2026-12-20T15:38:33.272Z",
+        "endsAt": "0001-01-01T00:00:00Z",
+        "generatorURL": "http://prometheus-844789d869-9qsm5:9090/graph?g0.expr=max+by+%28namespace%2C+pod%2C+container%2C+reason%29+%28max_over_time%28kube_pod_container_status_waiting_reason%7Bnamespace%3D%22otel-demo%22%2Creason%3D~%22CrashLoopBackOff%7CImagePullBackOff%7CErrImagePull%7CCreateContainerConfigError%22%7D%5B2m%5D%29%29+%3D%3D+1&g0.tab=1",
+        "fingerprint": "022a9603bf9de9ca"
+      }
+    ],
+    "notification_reason": "first notification",
+    "groupLabels": {
+      "alertname": "PodContainerWaiting",
+      "namespace": "otel-demo"
+    },
+    "commonLabels": {
+      "alertname": "PodContainerWaiting",
+      "container": "recommendation",
+      "namespace": "otel-demo",
+      "pod": "recommendation-55894b4595-f64tm",
+      "reason": "ErrImagePull",
+      "severity": "critical"
+    },
+    "commonAnnotations": {
+      "summary": "Container recommendation in pod recommendation-55894b4595-f64tm is waiting: ErrImagePull"
+    },
+    "routeLabels": {},
+    "externalURL": "http://otel-demo-alertmanager-0:9093",
+    "version": "4",
+    "groupKey": "{}:{alertname=\"PodContainerWaiting\", namespace=\"otel-demo\"}",
+    "truncatedAlerts": 0
+  }
+}

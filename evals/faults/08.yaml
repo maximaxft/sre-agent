@@ -1,0 +1,14 @@
+id: "08"
+nom: Mauvaise adresse
+injection:
+  type: gitops_value
+  path: components.checkout.envOverrides
+  value:
+    - name: PAYMENT_ADDR
+      value: payment:9999
+attendu:
+  composant: checkout
+  categorie: variable_erronee
+  cause: PAYMENT_ADDR de checkout pointe vers un mauvais port
+  correctif_par_pr: true
+  alertes: [ServiceHighErrorRate]
