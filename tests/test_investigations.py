@@ -24,7 +24,8 @@ def config(**agent) -> Config:
 
 def payload(group="g1", status="firing", name="PodsNotReady"):
     return {"status": status, "groupKey": group,
-            "alerts": [{"status": status, "labels": {"alertname": name}, "annotations": {}, "startsAt": "x"}]}
+            "alerts": [{"status": status, "labels": {"alertname": name, "group": group}, "annotations": {},
+                        "startsAt": "x"}]}
 
 
 class Clock:
@@ -135,3 +136,22 @@ def test_invalid_result_keeps_the_raw_answer(tmp_path):
     folder = inv.save("id-X", payload(), InvestigationResult("invalide", raw={"statut": "?"}, error="diagnostic invalide"))
     d = json.loads((folder / "diagnosis.json").read_text(encoding="utf-8"))
     assert d["statut"] == d["statut_enquete"] == "invalide" and d["brut"] == {"statut": "?"} and d["erreur"] == "diagnostic invalide"
+
+
+def alert(fp, service, status="firing"):
+    return {"status": status, "fingerprint": fp, "annotations": {}, "startsAt": "x",
+            "labels": {"alertname": "ServiceHighErrorRate", "service_name": service}}
+
+
+def test_a_new_alert_in_an_already_investigated_group_starts_an_investigation(tmp_path):
+    inv, _, clock = make(tmp_path, dedup_minutes=60)
+    group = {"status": "firing", "groupKey": "same", "alerts": [alert("a1", "checkout")]}
+    assert inv.submit(group)
+    clock.t = T0 + timedelta(minutes=10)
+    assert inv.submit({**group, "alerts": [alert("a1", "checkout")]}) is None
+    assert inv.submit({**group, "alerts": [alert("a1", "checkout"), alert("b2", "payment")]})
+
+
+def test_only_resolved_alerts_in_a_firing_group_start_nothing(tmp_path):
+    inv, _, _ = make(tmp_path)
+    assert inv.submit({"status": "firing", "groupKey": "g", "alerts": [alert("a1", "x", "resolved")]}) is None

@@ -24,6 +24,16 @@ def _alertname(payload: dict) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "", name)[:64] or "unknown"
 
 
+def _alert_keys(payload: dict) -> list[str]:
+    """One key per firing alert: Alertmanager's fingerprint, or its labels. A group can hold several
+    alerts, and a new one in a group already investigated is a new problem."""
+    keys = []
+    for a in payload.get("alerts", []):
+        if a.get("status", "firing") == "firing":
+            keys.append(str(a.get("fingerprint") or json.dumps(a.get("labels") or {}, sort_keys=True)))
+    return keys
+
+
 def new_id(payload: dict, now: datetime) -> str:
     return f"{now:%Y%m%dT%H%M%SZ}-{_alertname(payload)}"
 
@@ -80,12 +90,14 @@ class Investigations:
             log.info("alerte ignorée : résolue (%s)", _alertname(payload))
             return None
         now = self.now()
-        key = str(payload.get("groupKey") or _alertname(payload))
-        last = self._started.get(key)
-        if last is not None and now - last < timedelta(minutes=self.config.agent.dedup_minutes):
-            log.info("alerte ignorée : groupe %s déjà en enquête depuis %s", key, last.isoformat())
+        window = timedelta(minutes=self.config.agent.dedup_minutes)
+        keys = _alert_keys(payload)
+        fresh = [k for k in keys if k not in self._started or now - self._started[k] >= window]
+        if not fresh:
+            log.info("alerte ignorée : ses alertes sont déjà en enquête (%s)", _alertname(payload))
             return None
-        self._started[key] = now
+        for key in keys:
+            self._started[key] = now
         base = investigation_id = new_id(payload, now)
         n = 2
         while investigation_id in self._ids:
