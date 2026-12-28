@@ -13,13 +13,16 @@ ARGOCD_VERSION := v3.6.7
 GITOPS_DIR ?= ../sre-lab-gitops
 KUBECTL := kubectl --context kind-sre-lab
 export GITOPS_DIR GITOPS_REPO_URL
+comma := ,
+# owner/name of the GitOps repository, taken from its URL.
+GITOPS_REPO = $(patsubst %.git,%,$(subst https://github.com/,,$(GITOPS_REPO_URL)))
 
-.PHONY: venv test up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
+.PHONY: venv test agent-config up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
 
 # Create the Python environment and turn on the secret check before each commit.
 venv:
 	$(PYTHON) -m venv .venv
-	$(PY) -m pip install -q -e .[dev]
+	$(PY) -m pip install -q -e .[dev$(if $(EXTRAS),$(comma)$(EXTRAS))]
 	git config core.hooksPath .githooks
 
 test:
@@ -75,3 +78,7 @@ reset:
 verify-faults:
 	@curl -fsS -o /dev/null http://localhost:9095/healthz || { echo "Start the receiver first: make receiver"; exit 1; }
 	$(PY) -m sre_lab verify $(if $(ONLY),--only $(ONLY))
+
+# Write sre-agent.yaml for the lab; the model provider follows the API key that is set.
+agent-config: check-gitops-url
+	$(PY) -m sre_agent init --lab --repo $(GITOPS_REPO) $(if $(FORCE),--force)

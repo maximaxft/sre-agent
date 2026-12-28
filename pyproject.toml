@@ -7,13 +7,36 @@ name = "sre-agent"
 version = "0.0.0"
 description = "Kubernetes SRE agent that investigates incidents and proposes fixes as pull requests"
 requires-python = ">=3.11"
-dependencies = ["fastapi", "uvicorn", "pyyaml", "ruamel.yaml", "httpx"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pyyaml",
+    "ruamel.yaml",
+    "httpx",
+    "pydantic>=2",
+    "kubernetes",
+    "mcp>=1.2",
+    "langgraph",
+    "langchain-core",
+    "langchain",
+    "langchain-mcp-adapters",
+]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# One extra per model provider: pip install sre-agent[google]
+anthropic = ["langchain-anthropic"]
+google = ["langchain-google-genai"]
+openai = ["langchain-openai"]
+ollama = ["langchain-ollama"]
+
+[project.scripts]
+sre-agent = "sre_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = ["live: needs the running lab cluster (make test-live)"]

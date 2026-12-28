@@ -14,3 +14,4 @@ memory/
 *.pem
 *.key
 *kubeconfig*
+/sre-agent.yaml
