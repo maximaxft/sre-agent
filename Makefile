@@ -17,7 +17,7 @@ comma := ,
 # owner/name of the GitOps repository, taken from its URL.
 GITOPS_REPO = $(patsubst %.git,%,$(subst https://github.com/,,$(GITOPS_REPO_URL)))
 
-.PHONY: venv test agent-config agent-access up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
+.PHONY: venv test test-live agent-config agent-access up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
 
 # Create the Python environment and turn on the secret check before each commit.
 venv:
@@ -27,6 +27,10 @@ venv:
 
 test:
 	$(PY) -m pytest -q
+
+# Tests that need the running lab (make up, make agent-access, make agent-config).
+test-live:
+	$(PY) -m pytest -q -m live
 
 # Create the cluster and Argo CD, then the demo if GITOPS_REPO_URL is set.
 up:
