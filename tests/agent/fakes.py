@@ -26,29 +26,13 @@ def ai_text(text: str, usage: tuple[int, int] | None = (100, 20)) -> AIMessage:
     return msg
 
 
-class _Structured:
-    def __init__(self, parent: "FakeChat"):
-        self.parent = parent
-
-    async def ainvoke(self, messages: Any, *args: Any, **kwargs: Any) -> dict:
-        self.parent.structured_inputs.append(list(messages))
-        diag = self.parent.diagnoses[min(self.parent.diag_index, len(self.parent.diagnoses) - 1)]
-        self.parent.diag_index += 1
-        raw = AIMessage(content="", tool_calls=[{"name": "Diagnostic", "args": diag, "id": "d", "type": "tool_call"}])
-        raw.usage_metadata = {"input_tokens": 50, "output_tokens": 50, "total_tokens": 100}
-        return {"raw": raw, "parsed": None, "parsing_error": None}
-
-
 class FakeChat(BaseChatModel):
     """Rend des réponses fixées d'avance ; la dernière se répète si la liste s'épuise."""
 
     responses: list[AIMessage]
-    diagnoses: list[dict] = []
     index: int = 0
-    diag_index: int = 0
-    structured_calls: int = 0
-    structured_inputs: list = []
     seen: list = []
+    bound: list = []
 
     @property
     def _llm_type(self) -> str:
@@ -61,11 +45,8 @@ class FakeChat(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=msg.model_copy(deep=True))])
 
     def bind_tools(self, tools, **kwargs):
+        self.bound.append([t.name for t in tools])
         return self
-
-    def with_structured_output(self, schema, **kwargs):
-        self.structured_calls += 1
-        return _Structured(self)
 
 
 def tool(name: str, output: str = "{}") -> StructuredTool:

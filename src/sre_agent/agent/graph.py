@@ -1,7 +1,11 @@
 """Le graphe LangGraph de l'enquête, écrit à la main pour garder la main sur les outils et les limites.
 
-agent → (guard → agent)* → diagnose. Le garde n'exécute que les outils autorisés ; les plafonds de jetons
-et de coût sont vérifiés après chaque réponse du modèle.
+agent → (guard | submit | ask → agent)* → fin. Le garde n'exécute que les outils autorisés ; les plafonds de
+jetons et de coût sont vérifiés après chaque réponse du modèle.
+
+Le diagnostic est lui-même un outil, rendre_diagnostic, lié au modèle dès le premier tour : la liste
+d'outils ne change jamais pendant l'enquête et aucun appel n'est forcé. Certains fournisseurs refusent
+l'un ou l'autre (un raisonnement lié à la liste d'outils, ou un choix d'outil imposé).
 """
 
 from __future__ import annotations
@@ -12,10 +16,9 @@ from typing import Annotated, Any, Optional, TypedDict
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from pydantic import BaseModel
 
 from sre_agent.agent.diagnosis import (
     Diagnosis,
@@ -30,6 +33,8 @@ from sre_agent.config import Pricing
 from sre_mcp.server import TOOL_NAMES
 
 ALLOWED = frozenset(TOOL_NAMES) | {RUNBOOK_TOOL}
+DIAG_TOOL = "rendre_diagnostic"
+MAX_DIAGNOSIS_ATTEMPTS = 2
 CHARS_PER_TOKEN = 4
 
 
@@ -54,6 +59,8 @@ class State(TypedDict, total=False):
     output_tokens: Annotated[int, operator.add]
     estimated: bool
     turns: int
+    attempts: int
+    asks: int
     statut: str
     error: str
     diagnosis: Optional[Diagnosis]
@@ -89,10 +96,23 @@ def _raw_of(message: Any) -> Any:
     return message
 
 
+def diagnosis_tool(categories: list[str]) -> BaseTool:
+    def rendre_diagnostic(**kwargs: Any) -> str:
+        return "reçu"
+
+    return StructuredTool.from_function(
+        rendre_diagnostic, name=DIAG_TOOL, args_schema=diagnosis_model(categories), infer_schema=False,
+        description="Rends le diagnostic final de l'enquête. Appelle cet outil une seule fois, quand tu as tes preuves.",
+    )
+
+
+def _answer_all(calls: list[dict], text: str) -> list[ToolMessage]:
+    return [ToolMessage(text, tool_call_id=c["id"], name=c["name"]) for c in calls]
+
+
 def build_graph(model: BaseChatModel, tools: list[BaseTool], categories: list[str], limits: Limits):
     by_name = {t.name: t for t in tools if t.name in ALLOWED}
-    bound = model.bind_tools(list(by_name.values()))
-    schema = diagnosis_model(categories)
+    bound = model.bind_tools(list(by_name.values()) + [diagnosis_tool(categories)])
 
     async def agent(state: State) -> dict:
         sent = state["messages"]
@@ -111,10 +131,12 @@ def build_graph(model: BaseChatModel, tools: list[BaseTool], categories: list[st
     def after_agent(state: State) -> str:
         if state.get("error"):
             return END
-        last = state["messages"][-1]
-        if getattr(last, "tool_calls", None) and state.get("turns", 0) < limits.max_turns:
+        calls = getattr(state["messages"][-1], "tool_calls", None) or []
+        if any(c["name"] == DIAG_TOOL for c in calls):
+            return "submit"
+        if calls and state.get("turns", 0) < limits.max_turns:
             return "guard"
-        return "diagnose"
+        return "ask"
 
     async def guard(state: State) -> dict:
         messages, calls, refused = [], [], []
@@ -134,42 +156,44 @@ def build_graph(model: BaseChatModel, tools: list[BaseTool], categories: list[st
             messages.append(ToolMessage(output, tool_call_id=call["id"], name=name))
         return {"messages": messages, "calls": calls, "refused": refused}
 
-    async def diagnose(state: State) -> dict:
-        sent = list(state["messages"])
-        last = sent[-1]
-        if isinstance(last, AIMessage) and last.tool_calls:
-            sent += [ToolMessage("non exécuté : nombre maximal de tours atteint", tool_call_id=c["id"], name=c["name"])
-                     for c in last.tool_calls]
-        sent.append(HumanMessage(diagnosis_request(categories)))
-        used_in = used_out = 0
-        estimated = state.get("estimated", False)
-        raw, error = None, ""
-        for _ in range(2):
-            out = await model.with_structured_output(schema, include_raw=True).ainvoke(sent)
-            if isinstance(out, dict) and "raw" in out:
-                reply, parsed = out.get("raw"), out.get("parsed")
-            else:
-                reply, parsed = None, out
-            i, o, est = _usage(sent, reply)
-            used_in, used_out, estimated = used_in + i, used_out + o, estimated or (reply is not None and est)
-            raw = parsed.model_dump() if isinstance(parsed, BaseModel) else (parsed if parsed is not None else _raw_of(reply))
-            try:
-                d = parse_diagnosis(parsed if parsed is not None else raw, categories)
-            except InvalidDiagnosis as exc:
-                error = str(exc)
-                sent = sent + [HumanMessage(f"{exc}. Corrige ces points et rends le diagnostic à nouveau.")]
-                continue
-            return {"statut": "ok", "diagnosis": d, "raw": raw, "input_tokens": used_in,
-                    "output_tokens": used_out, "estimated": estimated}
-        return {"statut": "invalide", "raw": raw, "error": error, "input_tokens": used_in,
-                "output_tokens": used_out, "estimated": estimated}
+    def submit(state: State) -> dict:
+        calls = state["messages"][-1].tool_calls
+        diag = next(c for c in calls if c["name"] == DIAG_TOOL)
+        raw = diag.get("args")
+        attempts = state.get("attempts", 0) + 1
+        try:
+            d = parse_diagnosis(raw, categories)
+        except InvalidDiagnosis as exc:
+            if attempts >= MAX_DIAGNOSIS_ATTEMPTS:
+                return {"statut": "invalide", "raw": raw, "error": str(exc), "attempts": attempts}
+            others = [c for c in calls if c is not diag]
+            answers = [ToolMessage(f"{exc}. Corrige ces points et rappelle {DIAG_TOOL}.", tool_call_id=diag["id"],
+                                   name=DIAG_TOOL, status="error")]
+            answers += _answer_all(others, f"non exécuté : appel fait en même temps que {DIAG_TOOL}")
+            return {"messages": answers, "attempts": attempts}
+        return {"statut": "ok", "diagnosis": d, "raw": raw, "attempts": attempts}
+
+    def ask(state: State) -> dict:
+        asks = state.get("asks", 0) + 1
+        if asks > MAX_DIAGNOSIS_ATTEMPTS:
+            return {"statut": "invalide", "raw": _raw_of(state["messages"][-1]), "asks": asks,
+                    "error": f"le modèle n'a pas rendu de diagnostic avec {DIAG_TOOL}"}
+        pending = getattr(state["messages"][-1], "tool_calls", None) or []
+        messages = _answer_all(pending, "non exécuté : nombre maximal de tours atteint")
+        messages.append(HumanMessage(diagnosis_request(categories)))
+        return {"messages": messages, "asks": asks}
+
+    def after_step(state: State) -> str:
+        return END if state.get("statut") else "agent"
 
     g = StateGraph(State)
     g.add_node("agent", agent)
     g.add_node("guard", guard)
-    g.add_node("diagnose", diagnose)
+    g.add_node("submit", submit)
+    g.add_node("ask", ask)
     g.add_edge(START, "agent")
-    g.add_conditional_edges("agent", after_agent, ["guard", "diagnose", END])
+    g.add_conditional_edges("agent", after_agent, ["guard", "submit", "ask", END])
     g.add_edge("guard", "agent")
-    g.add_edge("diagnose", END)
+    g.add_conditional_edges("submit", after_step, ["agent", END])
+    g.add_conditional_edges("ask", after_step, ["agent", END])
     return g.compile()

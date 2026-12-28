@@ -93,6 +93,13 @@ async def _run(payload: dict, config: Config, model: BaseChatModel, tools: list[
     )
 
 
+def describe_error(exc: BaseException) -> str:
+    """The innermost cause: the MCP client wraps errors in nested exception groups."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return f"{type(exc).__name__}: {exc}"
+
+
 def _ms(start: float) -> int:
     return int((time.monotonic() - start) * 1000)
 
@@ -111,4 +118,4 @@ async def investigate(payload: dict, config: Config, config_path: Path, *, model
         async with client.session("sre") as session:
             return await _run(payload, config, model, await load_mcp_tools(session), runbooks_dir, start)
     except Exception as exc:
-        return InvestigationResult("echec", error=f"{type(exc).__name__}: {exc}", duration_ms=_ms(start))
+        return InvestigationResult("echec", error=describe_error(exc), duration_ms=_ms(start))

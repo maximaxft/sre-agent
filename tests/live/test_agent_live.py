@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agent.fakes import FakeChat, ai_calls, ai_text
+from agent.fakes import FakeChat, ai_calls
+from sre_agent.agent.graph import DIAG_TOOL
 from sre_agent.agent.runner import investigate, mcp_server_config
 from sre_agent.config import load_config
 from sre_mcp.server import TOOL_NAMES
@@ -38,7 +39,7 @@ def test_real_server_exposes_exactly_the_read_tools(lab):
 
 
 def test_graph_runs_on_the_lab_without_leaking_the_flag_service(lab):
-    fake = FakeChat(responses=[ai_calls("get_resources", {"kind": "deployments"}), ai_text("fini")], diagnoses=[DIAG])
+    fake = FakeChat(responses=[ai_calls("get_resources", {"kind": "deployments"}), ai_calls(DIAG_TOOL, DIAG)])
     r = asyncio.run(investigate({"alerts": []}, lab, CONFIG, model=fake))
     assert r.statut == "ok", r.error
     out = r.calls[0].output
