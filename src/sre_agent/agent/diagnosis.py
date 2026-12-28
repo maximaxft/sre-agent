@@ -110,14 +110,21 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
+# Fields where a tool repeats the agent's own request: quoting them proves nothing.
+ECHOED_FIELDS = ("requete", "service", "erreur", "kind", "espace", "depot", "branche")
+MIN_EXTRACT_CHARS = 8  # without spaces: "a" or "OK" is found anywhere
+
+
 def _searchable(output: str) -> str:
-    """La sortie brute plus sa version décodée, pour que les guillemets échappés en JSON comptent."""
+    """What a backend actually said: the output without the echoed request, quotes unescaped."""
     try:
-        decoded = json.dumps(json.loads(output), ensure_ascii=False)
-        decoded = decoded.replace('\\"', '"').replace("\\n", " ")
+        data = json.loads(output)
     except (json.JSONDecodeError, TypeError):
-        decoded = ""
-    return _norm(output) + "\n" + _norm(decoded)
+        return _norm(output)
+    if isinstance(data, dict):
+        data = {k: v for k, v in data.items() if k not in ECHOED_FIELDS}
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))  # the tools write compact JSON
+    return _norm(raw) + "\n" + _norm(raw.replace('\\"', '"').replace("\\n", " "))
 
 
 def _bare(name: str) -> str:
@@ -132,5 +139,6 @@ def verify_evidence(d: Diagnosis, calls: list[ToolCall]) -> list[bool]:
     result = []
     for p in d.preuves:
         needle = _norm(p.extrait)
-        result.append(bool(needle) and any(needle in o for o in outputs.get(_bare(p.outil), [])))
+        long_enough = len(re.sub(r"\s", "", needle)) >= MIN_EXTRACT_CHARS
+        result.append(long_enough and any(needle in o for o in outputs.get(_bare(p.outil), [])))
     return result

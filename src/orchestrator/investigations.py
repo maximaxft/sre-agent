@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
-from sre_agent.agent.runner import InvestigationResult, investigate
+from sre_agent.agent.runner import InvestigationResult, investigate, masker_of
 from sre_agent.config import Config
 
 log = logging.getLogger("sre_agent.investigations")
@@ -24,12 +24,15 @@ def _alertname(payload: dict) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "", name)[:64] or "unknown"
 
 
-def _alert_keys(payload: dict) -> list[str]:
-    """One key per firing alert: Alertmanager's fingerprint, or its labels. A group can hold several
+MAX_QUEUE = 5
+
+
+def _alert_keys(payload: dict, status: str = "firing") -> list[str]:
+    """One key per alert: Alertmanager's fingerprint, or its labels. A group can hold several
     alerts, and a new one in a group already investigated is a new problem."""
     keys = []
     for a in payload.get("alerts", []):
-        if a.get("status", "firing") == "firing":
+        if a.get("status", "firing") == status:
             keys.append(str(a.get("fingerprint") or json.dumps(a.get("labels") or {}, sort_keys=True)))
     return keys
 
@@ -77,15 +80,21 @@ def save_result(folder_root: Path, investigation_id: str, payload: dict, result:
 
 class Investigations:
     def __init__(self, config: Config, config_path: Path, data_dir: Path, run: Run = investigate,
-                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), max_queue: int = MAX_QUEUE):
         self.config, self.config_path, self.run, self.now = config, config_path, run, now
         self.folder = data_dir / "investigations"
-        self.queue: asyncio.Queue[tuple[str, dict]] = asyncio.Queue()
+        self.max_queue = max_queue
+        self.queue: asyncio.Queue[tuple[str, dict, list[str], datetime]] = asyncio.Queue()
+        self._resolved: dict[str, datetime] = {}
         self._started: dict[str, datetime] = {}
         self._ids: set[str] = set()
+        self._masker = masker_of(config)
 
     def submit(self, payload: dict) -> Optional[str]:
         """Met l'alerte en file ; renvoie l'identifiant de l'enquête, ou None si elle est ignorée."""
+        payload = self._without_hidden(payload)
+        for key in _alert_keys(payload, "resolved"):
+            self._resolved[key] = self.now()
         if not _firing(payload):
             log.info("alerte ignorée : résolue (%s)", _alertname(payload))
             return None
@@ -96,6 +105,9 @@ class Investigations:
         if not fresh:
             log.info("alerte ignorée : ses alertes sont déjà en enquête (%s)", _alertname(payload))
             return None
+        if self.queue.qsize() >= self.max_queue:
+            log.warning("alerte ignorée : %d enquêtes déjà en file (%s)", self.queue.qsize(), _alertname(payload))
+            return None
         for key in keys:
             self._started[key] = now
         base = investigation_id = new_id(payload, now)
@@ -103,17 +115,28 @@ class Investigations:
         while investigation_id in self._ids:
             investigation_id, n = f"{base}-{n}", n + 1
         self._ids.add(investigation_id)
-        self.queue.put_nowait((investigation_id, payload))
+        self.queue.put_nowait((investigation_id, payload, keys, now))
         log.info("enquête %s en file", investigation_id)
         return investigation_id
+
+    def _without_hidden(self, payload: dict) -> dict:
+        """Alerts about an object the agent must not see are dropped, never investigated."""
+        alerts = payload.get("alerts") or []
+        kept = [a for a in alerts if not self._masker.is_hidden(*map(str, (a.get("labels") or {}).values()))]
+        if len(kept) < len(alerts):
+            log.info("%d alerte(s) sur un objet masqué écartée(s)", len(alerts) - len(kept))
+        return {**payload, "alerts": kept}
 
     def save(self, investigation_id: str, payload: dict, result: InvestigationResult) -> Path:
         return save_result(self.folder, investigation_id, payload, result, self.config.agent.model)
 
     async def worker(self) -> None:
         while True:
-            investigation_id, payload = await self.queue.get()
+            investigation_id, payload, keys, queued_at = await self.queue.get()
             try:
+                if all(self._resolved.get(k, queued_at) > queued_at for k in keys):
+                    log.info("enquête %s abandonnée : ses alertes se sont résolues avant son tour", investigation_id)
+                    continue
                 try:
                     result = await self.run(payload, self.config, self.config_path)
                 except Exception as exc:

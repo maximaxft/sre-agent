@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from kubernetes.client.exceptions import ApiException
 
-from sre_mcp.masking import Masker, clamp, finish
+from sre_mcp.masking import Masker, clamp, finish, mark_bounds
 
 KINDS = ("pods", "deployments", "replicasets", "statefulsets", "daemonsets", "services", "endpoints", "jobs", "nodes")
 MAX_OBJECTS = 50
@@ -237,10 +237,10 @@ class KubeTools:
         except ApiException as error:
             return _api_error(error)
         items.sort(key=lambda o: o.metadata.name or "")
-        return finish({
+        return finish(mark_bounds({
             "kind": kind, "espace": ns, "total": len(items),
             "objets": [summary(o, False) for o in items[:MAX_OBJECTS]],
-        })
+        }, len(items) > MAX_OBJECTS))
 
     @_masked
     def get_events(self, object_name: str = "", namespace: str = "", minutes: int = 60,
@@ -248,6 +248,7 @@ class KubeTools:
         ns = self._namespace(namespace)
         if ns is None:
             return _error(f"espace {namespace!r} non autorisé ; espaces lisibles : {', '.join(self.namespaces)}")
+        asked = {"minutes": minutes, "limit": limit}
         minutes, limit = clamp(minutes, 1, 360), clamp(limit, 1, 200)
         since = self.now() - timedelta(minutes=minutes)
         try:
@@ -266,7 +267,7 @@ class KubeTools:
                 continue
             selected.append((when, e))
         selected.sort(key=lambda pair: pair[0], reverse=True)
-        return finish({
+        return finish(mark_bounds({
             "espace": ns,
             "periode_minutes": minutes,
             "total": len(selected),
@@ -281,4 +282,4 @@ class KubeTools:
                 }
                 for when, e in selected[:limit]
             ],
-        })
+        }, len(selected) > limit, minutes=(asked["minutes"], minutes), limit=(asked["limit"], limit)))

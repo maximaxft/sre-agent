@@ -82,3 +82,48 @@ def test_clamp_bounds_requests():
 def test_deep_masks_every_string_key_and_value():
     out = m.deep({"wait-for-flagd": ["paymentFailure", {"k": "Bearer abc"}], "n": 3})
     assert "flagd" not in json.dumps(out).lower() and "abc" not in json.dumps(out) and out["n"] == 3
+
+
+import pytest as _pytest
+
+from sre_mcp.masking import MASK as _MASK
+from sre_mcp.masking import Masker as _Masker
+
+_SECRET = "hunter2zz"
+
+
+@_pytest.mark.parametrize("text", [
+    f"POSTGRES_PASSWORD={_SECRET}",
+    f"AWS_SECRET_ACCESS_KEY={_SECRET}",
+    f"DB_TOKEN: {_SECRET}",
+    f'{{"level":"error","password":"{_SECRET}"}}',
+    f'token: "{_SECRET}"',
+    f"password='{_SECRET} with spaces'",
+    f"x-api-key: {_SECRET}",
+    f"apiKey={_SECRET}",
+    f"Authorization: Basic {_SECRET}Zm9vYmFy",
+    f"redis://:{_SECRET}@cache:6379",
+    f"- name: POSTGRES_PASSWORD\n  value: {_SECRET}",
+    f"+        - name: DB_PASS\n+          value: \"{_SECRET}\"",
+])
+def test_common_secret_forms_are_masked(text):
+    out = _Masker().text(text)
+    assert _SECRET not in out and _MASK in out
+
+
+@_pytest.mark.parametrize("text", ["replicas: 3", "monkey=banana", "keyboard: qwerty", "bypass=true",
+                                    "- name: SHIPPING_ADDR\n  value: shipping:50051"])
+def test_ordinary_values_stay(text):
+    assert _Masker().text(text) == text
+
+
+@_pytest.mark.parametrize("name", ["STRIPE_KEY", "DB_PASS", "GITHUB_TOKEN", "OAUTH_CLIENT_SECRET", "apiKey"])
+def test_secret_env_names_are_masked(name):
+    assert _Masker().env_value(name, _SECRET) == _MASK
+
+
+def test_values_under_secret_keys_are_masked_in_structures():
+    m = _Masker()
+    assert m.deep({"password": _SECRET, "replicas": 3}) == {"password": _MASK, "replicas": 3}
+    assert m.attributes({"http.request.header.x-api-key": _SECRET, "http.method": "GET"}) == {
+        "http.request.header.x-api-key": _MASK, "http.method": "GET"}

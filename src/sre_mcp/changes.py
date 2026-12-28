@@ -7,7 +7,7 @@ from typing import Callable
 
 import httpx
 
-from sre_mcp.masking import Masker, clamp, finish
+from sre_mcp.masking import Masker, clamp, finish, mark_bounds
 
 PATCH_CHARS = 4000
 
@@ -33,6 +33,7 @@ class ChangesTool:
         return response.json()
 
     def get_recent_changes(self, hours: int = 24, limit: int = 10) -> str:
+        asked = {"hours": hours, "limit": limit}
         hours, limit = clamp(hours, 1, 168), clamp(limit, 1, 30)
         since = (self.now() - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
@@ -59,10 +60,11 @@ class ChangesTool:
             return finish({"erreur": str(error)})
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             return finish({"erreur": f"GitHub injoignable : {type(error).__name__}"})
-        return finish(self.masker.deep({
+        cut = len(listed) >= limit or any(c["patch_tronque"] for c in commits)
+        return finish(self.masker.deep(mark_bounds({
             "depot": self.repo, "branche": self.branch, "periode_heures": hours,
             "total": len(commits), "commits": commits,
-        }))
+        }, cut, hours=(asked["hours"], hours), limit=(asked["limit"], limit))))
 
 
 class _Readable(Exception):

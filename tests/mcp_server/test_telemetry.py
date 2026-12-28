@@ -203,3 +203,33 @@ def test_kube_proxy_turns_http_errors_into_proxy_errors():
     with pytest.raises(ProxyError) as error:
         kube_proxy(FakeApiClient(404, b"404 page not found"), "otel-demo")("jaeger:16686", "x", {})
     assert error.value.status == 404 and "not found" in error.value.body
+
+
+def test_lowered_log_request_is_marked_tronque():
+    out = json.loads(tools(FakeProxy(log_hits(log("cart", "ok")))).search_logs(limit=10000, minutes=43200))
+    assert out["tronque"] is True
+    assert out["bornes"] == {"minutes": {"demande": 43200, "applique": 120}, "limit": {"demande": 10000, "applique": 200}}
+
+
+def test_a_full_page_of_logs_says_there_may_be_more():
+    hits = log_hits(*[log("cart", f"l{i}") for i in range(5)])
+    assert json.loads(tools(FakeProxy(hits)).search_logs(limit=5))["tronque"] is True
+    assert "tronque" not in json.loads(tools(FakeProxy(log_hits(log("cart", "x")))).search_logs(limit=5))
+
+
+def test_a_cut_log_message_is_marked():
+    out = json.loads(tools(FakeProxy(log_hits(log("cart", "x" * 2000)))).search_logs())
+    assert out["tronque"] is True
+
+
+def test_an_answer_within_bounds_has_no_tronque():
+    out = json.loads(tools(FakeProxy(log_hits(log("cart", "ok")))).search_logs(limit=50, minutes=15))
+    assert "tronque" not in out and "bornes" not in out
+
+
+def test_cut_series_and_spans_are_marked():
+    many = vector(*[{"job": f"j{i}"} for i in range(30)])
+    assert json.loads(tools(FakeProxy(many)).query_metrics("up"))["tronque"] is True
+    body = traces(("cart", [span("t", f"s{i}") for i in range(80)]))
+    assert json.loads(tools(FakeProxy(body)).get_traces("cart", minutes=999))["bornes"]["minutes"]["applique"] == 60
+    assert json.loads(tools(FakeProxy(body)).get_traces("cart"))["tronque"] is True

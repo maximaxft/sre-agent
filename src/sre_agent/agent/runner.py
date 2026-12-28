@@ -19,6 +19,7 @@ from sre_agent.agent.model import load_model
 from sre_agent.agent.prompt import alert_prompt, system_prompt
 from sre_agent.agent.runbooks import load_runbooks, runbook_tool
 from sre_agent.config import PROVIDERS, Config
+from sre_mcp.masking import Masker
 from sre_mcp.server import TOOL_NAMES
 
 RUNBOOKS_DIR = Path(__file__).resolve().parents[3] / "runbooks"
@@ -55,6 +56,11 @@ def mcp_server_config(config: Config, config_path: Path) -> dict:
                     "args": ["-m", "sre_mcp.server", "--config", str(config_path)], "env": env}}
 
 
+def masker_of(config: Config) -> Masker:
+    m = config.masking
+    return Masker(m.hidden_names, m.hidden_terms, m.hidden_attribute_prefixes)
+
+
 def limits_of(config: Config) -> Limits:
     a = config.agent
     return Limits(a.max_turns, a.max_tokens, a.max_budget_usd, a.pricing)
@@ -79,7 +85,8 @@ async def _run(payload: dict, config: Config, model: BaseChatModel, tools: list[
     limits = limits_of(config)
     graph = build_graph(model, list(tools) + [runbook_tool(books)], config.categories(), limits)
     state = await graph.ainvoke(
-        {"messages": [SystemMessage(system_prompt(books)), HumanMessage(alert_prompt(payload))], "turns": 0},
+        {"messages": [SystemMessage(system_prompt(books)), HumanMessage(alert_prompt(masker_of(config).deep(payload)))],
+         "turns": 0},
         {"recursion_limit": limits.max_turns * 2 + 10},
     )
     tin, tout = state.get("input_tokens", 0), state.get("output_tokens", 0)

@@ -107,3 +107,20 @@ def test_kubeconfig_file_must_exist(monkeypatch, tmp_path):
     monkeypatch.setenv("SRE_READER_KUBECONFIG", str(tmp_path / "missing"))
     with pytest.raises(SystemExit, match="missing"):
         load_reader_config(CFG)
+
+
+class LeakyTelemetry(FakeTelemetry):
+    def search_logs(self, **kw):
+        raise RuntimeError("Max retries exceeded with url: /proxy/otel-logs-*/_search?source=%2Aflagd%2A token=abcdefgh")
+
+    def get_traces(self, service, **kw):
+        return json.dumps({"erreur": "Jaeger injoignable : http://flagd:4000 refused"})
+
+
+def test_every_tool_answer_goes_through_the_masker_errors_included():
+    cfg = Config.model_validate({"gitops": {"repo": "me/gitops"}, "masking": {"hidden_names": ["flagd"]}})
+    s = build_server(cfg, FakeKube(), LeakyTelemetry(), FakeChanges())
+    for tool, args in (("search_logs", {}), ("get_traces", {"service": "x"})):
+        out = text(asyncio.run(s.call_tool(tool, args)))
+        assert "flagd" not in out.lower() and "abcdefgh" not in out
+        json.loads(out)

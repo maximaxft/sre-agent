@@ -110,3 +110,23 @@ def test_tool_prefix_is_optional():
     d = parse_diagnosis(fault(preuves=[{"outil": "mcp__sre__get_events", "appel": "x", "extrait": "Back-off"}]),
                         CATEGORIES)
     assert verify_evidence(d, [events_call("Back-off pulling image")]) == [True]
+
+
+def test_the_agents_own_request_echoed_in_the_output_is_not_evidence():
+    out = json.dumps({"requete": "sum(rate(x[5m])) # payment pods OOMKilled", "series": [{"valeur": "3"}]})
+    d = parse_diagnosis(fault(preuves=[{"outil": "query_metrics", "appel": "x", "extrait": "payment pods OOMKilled"}]),
+                        CATEGORIES)
+    assert verify_evidence(d, [ToolCall("query_metrics", {}, out)]) == [False]
+
+
+def test_tiny_extracts_are_not_evidence():
+    d = parse_diagnosis(fault(preuves=[{"outil": "get_events", "appel": "x", "extrait": "a"},
+                                       {"outil": "get_events", "appel": "x", "extrait": "Back-off"}]), CATEGORIES)
+    assert verify_evidence(d, [events_call("Back-off pulling image")]) == [False, True]
+
+
+def test_an_extract_copied_from_compact_json_still_matches():
+    out = json.dumps({"objets": [{"nom": "shipping", "replicas": {"voulus": 0, "prets": 0}}]}, separators=(",", ":"))
+    d = parse_diagnosis(fault(preuves=[{"outil": "get_resources", "appel": "x",
+                                        "extrait": '"nom":"shipping","replicas":{"voulus":0'}]), CATEGORIES)
+    assert verify_evidence(d, [ToolCall("get_resources", {}, out)]) == [True]

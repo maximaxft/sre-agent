@@ -96,3 +96,8 @@ def test_token_is_sent_but_never_echoed():
 def test_hidden_terms_in_diff_are_masked():
     out = tool(GitHub([commit("c" * 40, message="enable paymentFailure", patch="+ flagd: on")])).get_recent_changes()
     assert "paymentFailure" not in out and "flagd" not in out.lower()
+
+
+def test_lowered_window_is_marked_tronque():
+    out = json.loads(tool(GitHub()).get_recent_changes(hours=720, limit=5))
+    assert out["tronque"] is True and out["bornes"] == {"hours": {"demande": 720, "applique": 168}}

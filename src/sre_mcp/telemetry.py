@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from sre_mcp.masking import Masker, clamp, finish
+from sre_mcp.masking import Masker, clamp, finish, mark_bounds
 
 PROMETHEUS = "prometheus:9090"
 OPENSEARCH = "opensearch:9200"
@@ -74,6 +74,7 @@ class TelemetryTools:
     # -- metrics ---------------------------------------------------------
 
     def query_metrics(self, promql: str, minutes: int = 0) -> str:
+        asked = minutes
         try:
             if minutes <= 0:
                 body = self._get(PROMETHEUS, "api/v1/query", {"query": promql})
@@ -94,25 +95,29 @@ class TelemetryTools:
             return self._unreachable("Prometheus", error)
         result = body.get("data", {}).get("result", [])
         series = [s for s in result if not self.masker.is_hidden(*s.get("metric", {}).values())]
-        out = []
+        out, cut = [], len(series) > MAX_SERIES
         for s in series[:MAX_SERIES]:
             item = {"libelles": s.get("metric", {})}
             if "value" in s:
                 item["valeur"] = s["value"][1]
             else:
-                item["points"] = [[int(float(t)), v] for t, v in s.get("values", [])][-MAX_POINTS:]
+                values = s.get("values", [])
+                cut = cut or len(values) > MAX_POINTS
+                item["points"] = [[int(float(t)), v] for t, v in values][-MAX_POINTS:]
             out.append(item)
-        return self._done({
+        bounds = {"minutes": (asked, minutes)} if asked > 0 else {}
+        return self._done(mark_bounds({
             "requete": promql,
             "periode_minutes": max(minutes, 0),
             "total": len(series),
             "series": out,
-        })
+        }, cut, **bounds))
 
     # -- logs ------------------------------------------------------------
 
     def search_logs(self, service: str = "", text: str = "", minutes: int = 15,
                     severity: str = "", limit: int = 50) -> str:
+        asked = {"minutes": minutes, "limit": limit}
         minutes, limit = clamp(minutes, 1, 120), clamp(limit, 1, 200)
         must: list[dict] = [{"range": {"observedTimestamp": {"gte": f"now-{minutes}m"}}}]
         if service:
@@ -133,8 +138,9 @@ class TelemetryTools:
                              {"source": json.dumps(query), "source_content_type": "application/json"})
         except Exception as error:
             return self._unreachable("OpenSearch", error)
-        lines = []
-        for hit in body.get("hits", {}).get("hits", []):
+        lines, hits = [], body.get("hits", {}).get("hits", [])
+        cut = len(hits) >= limit  # a full page: there may be more lines
+        for hit in hits:
             doc = hit.get("_source", {})
             resource = doc.get("resource", {})
             name = resource.get("service.name") or resource.get("service", {}).get("name", "")
@@ -142,17 +148,20 @@ class TelemetryTools:
                 continue
             message = doc.get("body")
             message = message if isinstance(message, str) else json.dumps(message, ensure_ascii=False)
+            cut = cut or len(message) > MESSAGE_CHARS
             lines.append({
                 "heure": doc.get("observedTimestamp"),
                 "service": name,
                 "severite": (doc.get("severity") or {}).get("text"),
                 "message": self.masker.text(message)[:MESSAGE_CHARS],
             })
-        return self._done({"periode_minutes": minutes, "total": len(lines), "lignes": lines})
+        return self._done(mark_bounds({"periode_minutes": minutes, "total": len(lines), "lignes": lines}, cut,
+                                      minutes=(asked["minutes"], minutes), limit=(asked["limit"], limit)))
 
     # -- traces ----------------------------------------------------------
 
     def get_traces(self, service: str, minutes: int = 15, errors_only: bool = False, limit: int = 5) -> str:
+        asked = {"minutes": minutes, "limit": limit}
         minutes, limit = clamp(minutes, 1, 60), clamp(limit, 1, 20)
         end = self.now()
         params = {
@@ -213,7 +222,9 @@ class TelemetryTools:
         result.sort(key=lambda t: t["debut_ns"], reverse=True)
         for trace in result:
             del trace["debut_ns"]
-        return self._done({"service": service, "periode_minutes": minutes, "traces": result[:limit]})
+        cut = len(result) > limit or any(t["spans_total"] > MAX_SPANS for t in result[:limit])
+        return self._done(mark_bounds({"service": service, "periode_minutes": minutes, "traces": result[:limit]}, cut,
+                                      minutes=(asked["minutes"], minutes), limit=(asked["limit"], limit)))
 
 
 def kube_proxy(api_client, namespace: str, timeout_s: float = 20) -> Proxy:

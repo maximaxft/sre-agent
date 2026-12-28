@@ -209,3 +209,11 @@ def test_hidden_names_in_container_names_are_masked():
     p.status.init_container_statuses = [V1ContainerStatus(
         name="wait-for-flagd", image="busybox", image_id="x", ready=True, restart_count=0, state=V1ContainerState())]
     assert "flagd" not in tools(FakeCore([p])).get_resources("pods").lower()
+
+
+def test_cut_lists_and_lowered_requests_are_marked():
+    out = json.loads(tools(FakeCore([pod(f"cart-{i}") for i in range(80)])).get_resources("pods"))
+    assert out["tronque"] is True
+    events = [event("cart-1", "BackOff", f"n{i}", i) for i in range(5)]
+    out = json.loads(tools(FakeCore(events=events)).get_events(minutes=99999, limit=99999))
+    assert out["tronque"] is True and out["bornes"]["minutes"] == {"demande": 99999, "applique": 360}

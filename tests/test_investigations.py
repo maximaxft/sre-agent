@@ -155,3 +155,36 @@ def test_a_new_alert_in_an_already_investigated_group_starts_an_investigation(tm
 def test_only_resolved_alerts_in_a_firing_group_start_nothing(tmp_path):
     inv, _, _ = make(tmp_path)
     assert inv.submit({"status": "firing", "groupKey": "g", "alerts": [alert("a1", "x", "resolved")]}) is None
+
+
+def test_alerts_about_hidden_objects_start_nothing(tmp_path):
+    inv, _, _ = make(tmp_path)
+    hidden = {"status": "firing", "groupKey": "g", "alerts": [alert("f1", "flagd")]}
+    assert inv.submit(hidden) is None
+    mixed = {"status": "firing", "groupKey": "g", "alerts": [alert("f1", "flagd"), alert("p1", "payment")]}
+    assert inv.submit(mixed)
+    _, queued, *_ = inv.queue.get_nowait()
+    assert [a["labels"]["service_name"] for a in queued["alerts"]] == ["payment"]
+
+
+def test_the_queue_is_bounded(tmp_path):
+    cfg = config()
+
+    async def run(p, c, path):
+        return ok_result(cfg)
+
+    inv = Investigations(cfg, tmp_path / "x.yaml", tmp_path / "data", run=run, now=Clock(), max_queue=2)
+    assert inv.submit({"status": "firing", "alerts": [alert("a", "a")]})
+    assert inv.submit({"status": "firing", "alerts": [alert("b", "b")]})
+    assert inv.submit({"status": "firing", "alerts": [alert("c", "c")]}) is None
+    drain(inv)
+    assert inv.submit({"status": "firing", "alerts": [alert("c", "c")]})  # dropped, not remembered
+
+
+def test_a_queued_alert_resolved_before_its_turn_is_skipped(tmp_path):
+    inv, started, clock = make(tmp_path)
+    inv.submit({"status": "firing", "alerts": [alert("a1", "checkout")]})
+    clock.t = T0 + timedelta(minutes=2)
+    inv.submit({"status": "resolved", "alerts": [alert("a1", "checkout", "resolved")]})
+    drain(inv)
+    assert started == []
