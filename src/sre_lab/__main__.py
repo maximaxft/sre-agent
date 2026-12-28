@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sre_lab.catalog import load_faults
 from sre_lab.faults import Lab
+from sre_lab.reader import write_reader_kubeconfig
 from sre_lab.runner import SubprocessRunner
 from sre_lab.verify import run_all
 
@@ -21,7 +22,18 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("fault").add_argument("id")
     commands.add_parser("reset")
     commands.add_parser("verify").add_argument("--only", metavar="ID")
+    commands.add_parser("reader-kubeconfig")
     args = parser.parse_args(argv)
+
+    if args.command == "reader-kubeconfig":
+        target = Path("data/sre-reader.kubeconfig")
+        try:
+            write_reader_kubeconfig(SubprocessRunner(), target)
+        except (RuntimeError, OSError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        print(f"Wrote {target.as_posix()}: export SRE_READER_KUBECONFIG={target.as_posix()}")
+        return 0
 
     gitops_dir = Path(os.environ.get("GITOPS_DIR", "../sre-lab-gitops"))
     lab = Lab(SubprocessRunner(), gitops_dir, Path("data/lab-state.json"))

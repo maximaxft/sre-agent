@@ -1,0 +1,82 @@
+# Read-only account of the agent's MCP server (security barrier 1).
+# It can read the demo's state and query the three telemetry backends through
+# the API server, and nothing else: no Secrets, no ConfigMaps (the fault flags
+# live in one), no write verb anywhere.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sre-agent
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sre-agent-reader
+  namespace: sre-agent
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sre-agent-reader-token
+  namespace: sre-agent
+  annotations:
+    kubernetes.io/service-account.name: sre-agent-reader
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-agent-reader
+  namespace: otel-demo
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, services, endpoints, persistentvolumeclaims]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [services/proxy]
+    resourceNames: ["prometheus:9090", "opensearch:9200", "jaeger:16686"]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-agent-reader
+  namespace: otel-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sre-agent-reader
+subjects:
+  - kind: ServiceAccount
+    name: sre-agent-reader
+    namespace: sre-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sre-agent-reader-nodes
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sre-agent-reader-nodes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: sre-agent-reader-nodes
+subjects:
+  - kind: ServiceAccount
+    name: sre-agent-reader
+    namespace: sre-agent

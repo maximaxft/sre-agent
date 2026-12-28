@@ -17,7 +17,7 @@ comma := ,
 # owner/name of the GitOps repository, taken from its URL.
 GITOPS_REPO = $(patsubst %.git,%,$(subst https://github.com/,,$(GITOPS_REPO_URL)))
 
-.PHONY: venv test agent-config up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
+.PHONY: venv test agent-config agent-access up down app argocd-password gitops-init receiver fault reset verify-faults check-gitops-url
 
 # Create the Python environment and turn on the secret check before each commit.
 venv:
@@ -82,3 +82,8 @@ verify-faults:
 # Write sre-agent.yaml for the lab; the model provider follows the API key that is set.
 agent-config: check-gitops-url
 	$(PY) -m sre_agent init --lab --repo $(GITOPS_REPO) $(if $(FORCE),--force)
+
+# Read-only account of the agent, and its kubeconfig in data/ (ignored by Git).
+agent-access:
+	$(KUBECTL) apply -f lab/rbac/reader.yaml
+	$(PY) -m sre_lab reader-kubeconfig
