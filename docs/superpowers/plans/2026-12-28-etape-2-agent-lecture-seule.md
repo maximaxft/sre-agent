@@ -473,7 +473,7 @@ Options (reprises du PDF, avec trois ajouts) :
 - `model`, `max_turns` et `max_budget_usd` viennent de la configuration.
 - `tools=["Skill"]`, `allowed_tools=["Skill", "mcp__sre__*"]`, `permission_mode="dontAsk"`, `setting_sources=["project"]`, `cwd=agent_home`, `system_prompt=SYSTEM_PROMPT`.
 - `output_format={"type": "json_schema", "schema": output_schema(config.categories())}`.
-- `mcp_servers={"sre": {"type": "stdio", "command": sys.executable, "args": ["-m", "sre_mcp.server", "--config", str(config_path)], "env": {kubeconfig_env: <valeur>}}}` (si le SDK remplace tout l'environnement du sous-processus au lieu de le compléter, ajouter seulement les variables système dont Python a besoin, comme `SYSTEMROOT` sous Windows, et l'écrire en ruling) ; ``.
+- `mcp_servers={"sre": {"type": "stdio", "command": sys.executable, "args": ["-m", "sre_mcp.server", "--config", str(config_path)], "env": {kubeconfig_env: <valeur>}}}` (si le SDK remplace tout l'environnement du sous-processus au lieu de le compléter, ajouter seulement les variables système dont Python a besoin, comme `SYSTEMROOT` sous Windows, et l'écrire en ruling).
 - `hooks={"PreToolUse": [HookMatcher(hooks=[read_only_hook], on_failure="block")]}`.
 - `env={"CLAUDE_CONFIG_DIR": str(claude_config_dir)}`.
 
