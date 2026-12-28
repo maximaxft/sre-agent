@@ -1,14 +1,17 @@
 """Receives Alertmanager webhooks and stores each one as a JSON file."""
 
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Callable, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 
 MAX_BODY_BYTES = 1_048_576
+log = logging.getLogger("sre_agent.receiver")
 
 
 async def _read_body(request: Request) -> bytes:
@@ -33,8 +36,9 @@ def _parse(body: bytes) -> tuple[dict, str]:
     return payload, re.sub(r"[^A-Za-z0-9_-]", "", name)[:64] or "unknown"
 
 
-def create_app(alerts_dir: Path) -> FastAPI:
-    app = FastAPI(title="sre-agent alert receiver")
+def create_app(alerts_dir: Path, on_alert: Optional[Callable[[dict], Any]] = None, lifespan=None) -> FastAPI:
+    """on_alert is called with each payload once it is saved; lifespan is FastAPI's, for a worker."""
+    app = FastAPI(title="sre-agent alert receiver", lifespan=lifespan)
 
     @app.get("/healthz")
     async def healthz() -> dict:
@@ -53,7 +57,13 @@ def create_app(alerts_dir: Path) -> FastAPI:
             encoding="utf-8",
         )
         partial.replace(target)
-        return {"saved": target.name}
+        answer: dict = {"saved": target.name}
+        if on_alert is not None:
+            try:
+                answer["investigation"] = on_alert(payload)
+            except Exception:  # the alert is saved: never lose the 200 for a queueing problem
+                log.exception("could not queue the alert %s", target.name)
+        return answer
 
     return app
 
